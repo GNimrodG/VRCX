@@ -50,6 +50,7 @@ What's actually OS-tested inside `Dotnet/AppApi/Electron/**`, verified live (202
 | Server connection, RPC, agent channel, TLS/CA trust | tested (AppImage, phase 5) | tested |
 | `StartGame`/`StartGameFromPath` (VRChat autodetect + launch) | tested (Steam-on-Linux paths) | tested (Steam/VRChat registry keys, `GameHandler.cs`'s `StartGameWindows`/`StartGameFromPathWindows`) |
 | `Folders.cs` path setup (`InitWindowsPaths`: app-data/crash/screenshot paths) | tested | tested |
+| VRChat photos folder default (`GetVRChatPhotosLocation`: where prints/stickers/emoji are saved, screenshot search) | tested (Wine prefix `drive_c/users/steamuser/Pictures/VRChat`) | **implemented, not yet run on Windows** (2026-11-27): `<My Pictures>\VRChat` via `VrcDefaultPaths.cs`; before, it was a relative Wine path under the client's working directory |
 | `OpenFolderAndSelectItem` ("open folder" buttons) | tested (`xdg-open`/`nautilus`/etc) | **implemented, not yet run on Windows** (2026-11-12): `explorer.exe`, in `WindowsNative.cs` |
 | VRChat registry get/set/backup/restore (`RegistryPlayerPrefs.cs`) | tested (Wine `reg`) | **implemented, not yet run on Windows** (2026-11-12): real `Registry.CurrentUser`, restored from the deleted CefSharp client, in `WindowsNative.cs` |
 | `GetClipboard`/`CopyImageToClipboard` | tested (`xclip`) | **implemented, not yet run on Windows** (2026-11-12): PowerShell STA, in `WindowsNative.cs` |

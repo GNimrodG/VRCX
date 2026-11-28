@@ -175,7 +175,10 @@ namespace VRCX
 
         public override string GetVRChatPhotosLocation()
         {
-            var defaultPath = Path.Join(_vrcPrefixPath, "drive_c/users/steamuser/Pictures/VRChat");
+            var defaultPath = VrcDefaultPaths.DefaultPhotosPath(
+                OperatingSystem.IsWindows(),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                _vrcPrefixPath);
             try
             {
                 var json = ReadConfigFile();
