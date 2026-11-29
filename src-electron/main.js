@@ -2132,6 +2132,7 @@ function createOverlayWindowOffscreen() {
     overlayWindow.loadURL(fileUrl, { userAgent: version });
     // Use paint event for offscreen rendering
     let overlayResizeAttemptMs = null;
+    let overlayDroppedFrames = 0;
     overlayWindow.webContents.on('paint', (_event, _dirty, image) => {
         // Fork-only: Windows clamps the hidden window to its display's work area (see overlayShm.js). Undo that
         // after the first paint, and drop the mis-shaped frames painted until then instead of stretching them.
@@ -2148,6 +2149,11 @@ function createOverlayWindowOffscreen() {
             overlayWindow.setContentSize(OVERLAY_SHARED_WIDTH, OVERLAY_SHARED_HEIGHT);
         }
         if (!isOverlayFrameShapeValid(image.getSize(), OVERLAY_SHARED_WIDTH, OVERLAY_SHARED_HEIGHT)) {
+            // Log the first drop and then every 300th, so a window the OS refuses to resize is visible
+            if (overlayDroppedFrames++ % 300 === 0) {
+                const { width, height } = image.getSize();
+                console.warn(`Overlay frame ${width}x${height} dropped: wrong shape (${overlayDroppedFrames} so far)`);
+            }
             return;
         }
         // Fork-only: with display scaling the bitmap is larger than the frame .NET expects (see overlayShm.js)

@@ -15,10 +15,16 @@ namespace VRCX
         /// relative <c>drive_c/users/steamuser/Pictures/VRChat</c>, so prints, stickers and emoji
         /// were saved under whatever the client's working directory was.
         /// </summary>
+        private static string DefaultPicturesFallback()
+        {
+            return Path.Join(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), "Pictures");
+        }
+
         public static string DefaultPhotosPath(bool isWindows, string myPicturesFolder, string vrcPrefixPath)
         {
+            // GetFolderPath returns "" when the profile has no Pictures folder; that would give a relative path again
             return isWindows
-                ? Path.Join(myPicturesFolder, "VRChat")
+                ? Path.Join(string.IsNullOrEmpty(myPicturesFolder) ? DefaultPicturesFallback() : myPicturesFolder, "VRChat")
                 : Path.Join(vrcPrefixPath, "drive_c/users/steamuser/Pictures/VRChat");
         }
     }

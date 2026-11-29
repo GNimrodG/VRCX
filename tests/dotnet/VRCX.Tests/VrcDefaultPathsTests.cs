@@ -27,5 +27,12 @@ namespace VRCX.Tests
             var path = VrcDefaultPaths.DefaultPhotosPath(false, "/home/me/Pictures", prefix);
             Assert.Equal(Path.Join(prefix, "drive_c/users/steamuser/Pictures/VRChat"), path);
         }
+
+        [Fact]
+        public void Windows_without_a_pictures_folder_is_never_relative()
+        {
+            var path = VrcDefaultPaths.DefaultPhotosPath(true, "", null);
+            Assert.EndsWith(Path.Join("Pictures", "VRChat"), path);
+        }
     }
 }
