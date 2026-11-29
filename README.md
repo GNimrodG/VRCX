@@ -50,12 +50,14 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
 - **Start with SteamVR** option.
 - **Persistent invite notifications** that stay on screen until dismissed while the game is closed.
 - **Customizable tray and in-app notification dot colors** per notification type.
+- **Temporary auto-accept for specific friends** (Auto Change Status dialog): pick friends whose invite requests are accepted automatically, for example in case you fall asleep. It's off by default and survives an app restart or update, but not a system restart.
 
 ### UI and behaviour changes
 
 - Headless server status indicator in the status bar.
 - Option to show a friend's status instead of "Private" in the sidebar.
 - DeepL as a third bio translation provider.
+- **Avatar performance breakdown**: a Performance tab in the avatar dialog lists every ranked stat (triangles, texture memory, PhysBones, meshes, …) per platform with its rank and the limit for the next-better rank, and highlights the stats that set the avatar's overall rating.
 
 Everything below is upstream VRCX's own documentation and still describes the desktop app.
 

@@ -55,7 +55,7 @@ What's actually OS-tested inside `Dotnet/AppApi/Electron/**`, verified live (202
 | `GetClipboard`/`CopyImageToClipboard` | tested (`xclip`) | **implemented, not yet run on Windows** (2026-11-12): PowerShell STA, in `WindowsNative.cs` |
 | `TryOpenInstanceInVrc` (attach a deeplink to an already-running client) | tested (`nsenter`+`wine`) | tested (2026-11-12): uses `VRCIPC` (`VRChatURLLaunchPipe`), as the CefSharp client did |
 | Auto-launch apps with VRChat (`ProcessMonitor` + `AutoAppLaunchManager`) | not started (WinApi-based) | tested (2026-11-12): started in `Program.Init()` on Windows only |
-| VR overlay (`VRCXVRElectron.cs`) | tested (OpenGL via libGL/X11/Wayland/EGL, frames in `/dev/shm`) | **tested in SteamVR** (2026-11-12): frames handed to .NET in-process (no file), same OpenGL texture path on a WGL context (`GLContextWindows.cs`, `WindowsOverlay.cs` `OverlayFrameMailbox`, `src-electron/overlayShm.js`); paint bitmaps are resized when display scaling enlarges them. Not `SetOverlayRaw`: it exhausts SteamVR's shared memory blocks at overlay frame rates |
+| VR overlay (`VRCXVRElectron.cs`) | tested (OpenGL via libGL/X11/Wayland/EGL, frames in `/dev/shm`) | **tested in SteamVR** (2026-11-12): frames handed to .NET in-process (no file), same OpenGL texture path on a WGL context (`GLContextWindows.cs`, `WindowsOverlay.cs` `OverlayFrameMailbox`, `src-electron/overlayShm.js`); paint bitmaps are resized when display scaling enlarges them. Not `SetOverlayRaw`: it exhausts SteamVR's shared memory blocks at overlay frame rates. Since 2026-11-17 each overlay has its own texture (SteamVR on Windows ignored the bounds on the shared one). Since 2026-11-27 the hidden overlay window is resized back to 1024x1536 after its first paint, because Windows clamps it to the work area of the monitor the main window was last on. |
 | System monitor (`SystemMonitorElectron.cs`, overlay CPU/uptime) | tested (`/proc`) | **implemented, not yet run on Windows** (2026-11-12): `GetSystemTimes` + `Environment.TickCount64` |
 | Discord RPC, LogWatcher, screenshots | Linux-tested only | untested |
 
@@ -67,7 +67,7 @@ The `LINUX`/`WINDOWS` compile-time globals (`src/vite.config.js`'s `define`) nam
 
 Most of upstream's `LINUX` checks really do mean "the Electron shell" (use `window.electron`/`InteropApi` rather than CefSharp, the Electron-only AppApi variants, and so on), and those are correct as they are. Don't rename them, because every upstream sync would then conflict on them. The bug class to watch for is a `LINUX`/`!isLinux` check that actually means **"is the host OS Linux/Windows"**: a registry, autostart or Windows-path feature, or a Windows-only third-party app such as XSOverlay or OVR Toolkit. On the Windows Electron build, those checks silently hide working features or show broken ones.
 
-For host-OS checks use `src/shared/utils/hostOs.js` (`isHostWindows()`/`isHostLinux()`/`isHostMacOS()`, which read `navigator.platform` at call time). The pattern for "Windows-only feature" is `!LINUX || isHostWindows()`: CefSharp is always Windows, and Electron needs a runtime check. It also keeps upstream's tests, which toggle `globalThis.LINUX`, valid. Fixed so far: the startup toggles (`SystemTab.vue`), the launch-path override (`launch.js`/`LaunchOptionsDialog.vue`) and the XSOverlay/OVR Toolkit toggles (`VrTab.vue`). All are in §5.
+For host-OS checks use `src/shared/utils/hostOs.js` (`isHostWindows()`/`isHostLinux()`/`isHostMacOS()`, which read `navigator.platform` at call time). The pattern for "Windows-only feature" is `!LINUX || isHostWindows()`: CefSharp is always Windows, and Electron needs a runtime check. It also keeps upstream's tests, which toggle `globalThis.LINUX`, valid. Fixed so far: the startup toggles (`SystemTab.vue`), the launch-path override (`launch.js`/`LaunchOptionsDialog.vue`), the XSOverlay/OVR Toolkit toggles (`VrTab.vue`) and the App Launcher group (`AdvancedTab.vue`). All are in §5.
 
 ### Who owns what
 
@@ -305,15 +305,14 @@ dotnet test tests/dotnet/VRCX.Tests   # the fork's native helpers (Windows-only 
 node --import ./server/register-hooks.mjs server/src/cli.js info
 ```
 
-Then, against a **copy** of a real database:
+Then, against a **copy** of the server's real database (`scp` `VRCX.sqlite3` and its `-wal` off the host; it holds the VRChat session, so delete the copy afterwards):
 
 ```bash
-cp ~/.config/VRCX/VRCX.sqlite3 /tmp/parity.sqlite3
-pnpm run server -- migrate --db=/tmp/parity.sqlite3
-pnpm run server -- tables --db=/tmp/parity.sqlite3
+pnpm run server -- migrate --db=<copy>    # must say "Already at version N" or migrate cleanly
+pnpm run server -- tables --db=<copy>
 ```
 
-Diff `sqlite_schema` against the same database migrated by the desktop build. They must be identical, except for the server-owned `seen_avatars`/`seen_avatars_meta` tables (`server/src/seen-avatars.js`), which only exist once a user has logged in and which the desktop app ignores.
+Optionally diff its `sqlite_schema` against a fresh `migrate --create --user=<usr_...>` of the merged code. Expect only (a) `DEFAULT` clauses on columns upstream added with `ALTER TABLE` to older databases, and (b) server-created runtime tables (`cookies`, `notification_delivery`, `public_user_cache`). There is no desktop-build comparison: this fork's desktop client no longer opens SQLite, so only an upstream build could produce one, and the server runs upstream's migration code unmodified anyway.
 
 ---
 

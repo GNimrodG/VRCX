@@ -18,9 +18,17 @@ const https = require('https');
 const os = require('os');
 const { WebSocket: WsClient } = require('ws');
 const { applyApiKeysFrameOverride } = require('./apiKeysFrame');
+const { createTempAutoAcceptStore } = require('./tempAutoAcceptStore');
 const { verifyWithCustomCa } = require('./customCaTrust');
 const { refreshWithRetry, isTransientStatus } = require('./sessionRetry');
-const { getOverlayFrameTransport, getOverlayShmPath, getOverlayFrameResize } = require('./overlayShm');
+const { buildWindowsUpdateScript } = require('./windowsUpdateScript');
+const {
+    getOverlayFrameTransport,
+    getOverlayShmPath,
+    getOverlayFrameResize,
+    shouldResizeOverlayWindow,
+    isOverlayFrameShapeValid
+} = require('./overlayShm');
 
 //app.disableHardwareAcceleration();
 
@@ -1338,6 +1346,16 @@ ipcMain.handle('app:updateVr', (_event, active, hmdOverlay, wristOverlay, _menuB
     }
 });
 
+// Fork-only: the temporary auto-accept friend list survives an app restart but
+// not a system restart (see tempAutoAcceptStore.js)
+const tempAutoAcceptStore = createTempAutoAcceptStore({
+    filePath: path.join(userDataPath, 'temp-auto-accept.json'),
+    fs,
+    os
+});
+ipcMain.handle('app:getTempAutoAccept', () => tempAutoAcceptStore.load());
+ipcMain.handle('app:setTempAutoAccept', (_event, state) => tempAutoAcceptStore.save(state));
+
 ipcMain.handle('app:getArch', () => {
     return process.arch.toString();
 });
@@ -1585,40 +1603,31 @@ function scheduleAppImageRelaunchAfterUpdate() {
 
 /**
  * Windows counterpart: hands the install-then-relaunch chain to a detached
- * `apply-update.bat`, then exits. See `checkAndInstallForkUpdateInner()`'s
+ * `apply-update.vbs` (run by `wscript.exe`, no console), then exits. See `checkAndInstallForkUpdateInner()`'s
  * comments for why it is a script that ignores the installer's exit code.
  */
 function scheduleWindowsInstallAfterUpdate() {
     const updateExePath = path.join(getVRCXPath(), 'update.exe');
     const execPathBeforeUpdate = process.execPath;
-    const batchPath = path.join(getVRCXPath(), 'apply-update.bat');
+    const scriptPath = path.join(getVRCXPath(), 'apply-update.vbs');
     const logPath = path.join(getVRCXPath(), 'apply-update.log');
-    const batchLines = [
-        '@echo off',
-        `echo [%date% %time%] scheduled, waiting for old process to exit > "${logPath}"`,
-        'timeout /t 3 /nobreak >nul',
-        `echo [%date% %time%] running installer >> "${logPath}"`,
-        `"${updateExePath}"`,
-        `echo [%date% %time%] installer exit code %errorlevel% >> "${logPath}"`,
-        // The installer runs from update.exe in place, so nothing else removes it.
-        // Left behind, the relaunched app's Update.Check() (Dotnet/Program.cs Init)
-        // moves it to VRCX_Setup.exe and re-runs the installer, then Environment.Exit(0)s
-        // before the app ever opens: the "installer ran twice, app never launched" bug.
-        `del /f /q "${updateExePath}"`,
-        `echo [%date% %time%] removed update.exe >> "${logPath}"`,
-        `start "" "${execPathBeforeUpdate}"`,
-        `echo [%date% %time%] relaunch issued >> "${logPath}"`
-    ];
-    fs.writeFileSync(batchPath, batchLines.join('\r\n'));
-    logFork(`Wrote ${batchPath}, spawning cmd.exe`);
-    const launcher = spawn('cmd.exe', ['/c', batchPath], {
+    const exeName = path.basename(execPathBeforeUpdate);
+    const pid = process.pid;
+    // Script text lives in windowsUpdateScript.js so the tests can run it against dummy exes.
+    fs.writeFileSync(
+        scriptPath,
+        buildWindowsUpdateScript({ pid, exeName, execPath: execPathBeforeUpdate, updateExePath, logPath })
+    );
+    logFork(`Wrote ${scriptPath}, spawning wscript.exe`);
+    const launcher = spawn('wscript.exe', ['//B', '//Nologo', scriptPath], {
         detached: true,
-        stdio: 'ignore'
+        stdio: 'ignore',
+        windowsHide: true
     });
-    logFork(`cmd.exe spawn returned, pid=${launcher.pid}`);
+    logFork(`wscript.exe spawn returned, pid=${launcher.pid}`);
     // Fire-and-forget from here — an unhandled 'error' on this emitter
     // would otherwise crash the process we're about to exit anyway.
-    launcher.on('error', (err) => logFork(`cmd.exe spawn error: ${err?.message ?? err}`));
+    launcher.on('error', (err) => logFork(`wscript.exe spawn error: ${err?.message ?? err}`));
     launcher.unref();
     logFork('Exiting now');
     app.exit(0);
@@ -1957,6 +1966,8 @@ function createWindow() {
     // Pinning it here, rather than editing that upstream file, keeps this
     // purely a fork-side concern.
     mainWindow.on('page-title-updated', (titleEvent) => titleEvent.preventDefault());
+    // Windows log-off/shutdown (Fast Startup keeps os.uptime() running across it)
+    mainWindow.on('session-end', () => tempAutoAcceptStore.clear());
     applyWindowState();
 
     // Phase 5: gate on an already-connected, still-valid server session
@@ -2120,7 +2131,25 @@ function createOverlayWindowOffscreen() {
     }
     overlayWindow.loadURL(fileUrl, { userAgent: version });
     // Use paint event for offscreen rendering
+    let overlayResizeAttemptMs = null;
     overlayWindow.webContents.on('paint', (_event, _dirty, image) => {
+        // Fork-only: Windows clamps the hidden window to its display's work area (see overlayShm.js). Undo that
+        // after the first paint, and drop the mis-shaped frames painted until then instead of stretching them.
+        if (
+            shouldResizeOverlayWindow(
+                overlayWindow.getContentSize(),
+                OVERLAY_SHARED_WIDTH,
+                OVERLAY_SHARED_HEIGHT,
+                Date.now(),
+                overlayResizeAttemptMs
+            )
+        ) {
+            overlayResizeAttemptMs = Date.now();
+            overlayWindow.setContentSize(OVERLAY_SHARED_WIDTH, OVERLAY_SHARED_HEIGHT);
+        }
+        if (!isOverlayFrameShapeValid(image.getSize(), OVERLAY_SHARED_WIDTH, OVERLAY_SHARED_HEIGHT)) {
+            return;
+        }
         // Fork-only: with display scaling the bitmap is larger than the frame .NET expects (see overlayShm.js)
         const resize = getOverlayFrameResize(image.getSize(), OVERLAY_SHARED_WIDTH, OVERLAY_SHARED_HEIGHT);
         const buffer = (resize ? image.resize(resize) : image).toBitmap();

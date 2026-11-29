@@ -1157,7 +1157,9 @@
                         "when_to_display_vr": "Show VR Notifications",
                         "desktop_notification_while_afk": "Show Notifications While AFK",
                         "persistent_invite_toast": "Keep Invite Requests Until Dismissed",
-                        "persistent_invite_toast_description": "While VRChat isn't running, invite requests and replies show a system notification that stays until you dismiss it, regardless of the setting above"
+                        "persistent_invite_toast_description": "While VRChat isn't running, invite requests and replies show a system notification that stays until you dismiss it, regardless of the setting above",
+                        "queue_ready_alarm": "Queue Ready Alarm",
+                        "queue_ready_alarm_description": "Play a chime and flash the taskbar (Windows) when a queued instance is ready, even while Busy"
                     },
                     "text_to_speech": {
                         "header": "Text-To-Speech",
@@ -1430,6 +1432,16 @@
         }
     },
     "dialog": {
+        "temp_auto_accept": {
+            "header": "Auto-accept invite requests from specific friends",
+            "hint": "Pick friends whose invite requests are accepted automatically. Turns off again when the computer restarts.",
+            "open": "Choose friends…",
+            "description": "While this is on, an invite request from any of these friends is accepted right away (you invite them to your current instance), whatever the settings above say. Useful if you might fall asleep and still want them to be able to join you. This app has to stay open for it to work.",
+            "enable": "Auto-accept for these friends",
+            "friends": "Friends",
+            "friends_placeholder": "Choose friends",
+            "reset_hint": "This survives restarting or updating the app, but switches off and clears the list when the computer restarts. In a browser it lasts until the tab is closed."
+        },
         "alertdialog": {
             "ok": "OK",
             "cancel": "Cancel",
@@ -1872,6 +1884,63 @@
                 "gallery_move_left": "Move Left",
                 "gallery_move_right": "Move Right",
                 "gallery_delete": "Delete Image"
+            },
+            "performance": {
+                "header": "Performance",
+                "no_data": "No performance stats available for this avatar yet.",
+                "only_issues": "Only stats below Excellent",
+                "vrchat_rating": "VRChat rating:",
+                "computed_rating": "From stats:",
+                "limited_by": "Limited by:",
+                "all_excellent": "All stats are within the Excellent limits.",
+                "mismatch": "VRChat's rating differs from the stats. It can also count Mesh Read/Write being disabled, face tracking operations and forwarded parameters, which aren't listed here.",
+                "unrated": "Unrated",
+                "column_stat": "Stat",
+                "column_value": "Value",
+                "column_rank": "Rank",
+                "column_next_limit": "Next rank needs",
+                "yes": "Yes",
+                "no": "No",
+                "allowed": "allowed",
+                "not_allowed": "off",
+                "footnote_pc": "Rated against VRChat's PC limits. Disabled objects and components count too.",
+                "footnote_mobile": "Rated against VRChat's mobile (Android/iOS) limits. Lights, cloth, physics colliders/rigidbodies and audio sources are removed on mobile, so they aren't ranked.",
+                "stats": {
+                    "triangles": "Triangles",
+                    "bounds": "Bounds size",
+                    "texture_memory": "Texture memory",
+                    "skinned_meshes": "Skinned meshes",
+                    "basic_meshes": "Basic meshes",
+                    "material_slots": "Material slots",
+                    "physbone_components": "PhysBones components",
+                    "physbone_transforms": "PhysBones affected transforms",
+                    "physbone_colliders": "PhysBones colliders",
+                    "physbone_collision_checks": "PhysBones collision checks",
+                    "contacts": "Contacts",
+                    "constraints": "Constraints",
+                    "constraint_depth": "Constraint depth",
+                    "animators": "Animators",
+                    "bones": "Bones",
+                    "lights": "Lights",
+                    "particle_systems": "Particle systems",
+                    "total_particles": "Total particles active",
+                    "mesh_particle_polys": "Mesh particle active polys",
+                    "particle_trails": "Particle trails",
+                    "particle_collision": "Particle collision",
+                    "trail_renderers": "Trail renderers",
+                    "line_renderers": "Line renderers",
+                    "raycasts": "Raycasts",
+                    "cloths": "Cloths",
+                    "cloth_vertices": "Total cloth vertices",
+                    "physics_colliders": "Physics colliders",
+                    "physics_rigidbodies": "Physics rigidbodies",
+                    "audio_sources": "Audio sources",
+                    "vertices": "Vertices",
+                    "materials": "Materials",
+                    "blend_shapes": "Blend shapes",
+                    "cameras": "Cameras",
+                    "write_defaults": "Write defaults"
+                }
             },
             "json": {
                 "header": "JSON"
