@@ -218,7 +218,16 @@ describe.skipIf(!canRunReal)('apply-update.vbs against dummy executables (Window
         const updateExe = makeExe(base, 'update.exe', installerCfg);
         const oldPid = await start(app);
         // The relaunched app should stay up, unlike the old one that is meant to exit.
-        fs.writeFileSync(`${app}.cfg`, 'sleep=30000');
+        // The dummy may still hold its .cfg open just after logging its start, so retry on EBUSY/EPERM.
+        for (let i = 0; ; i++) {
+            try {
+                fs.writeFileSync(`${app}.cfg`, 'sleep=30000');
+                break;
+            } catch (e) {
+                if (i >= 40 || !['EBUSY', 'EPERM'].includes(e.code)) throw e;
+                await new Promise((r) => setTimeout(r, 50));
+            }
+        }
         fs.rmSync(`${app}.ran`);
         return { base, app, updateExe, oldPid, appName };
     }
