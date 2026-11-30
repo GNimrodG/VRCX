@@ -14,7 +14,6 @@ const {
 } = require('electron');
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
-const https = require('https');
 const os = require('os');
 const { WebSocket: WsClient } = require('ws');
 const { applyApiKeysFrameOverride } = require('./apiKeysFrame');
@@ -1916,6 +1915,12 @@ function loadServerSetup() {
     mainWindow.loadFile(path.join(rootDir, 'client-desktop/setup.html'));
 }
 
+ipcMain.handle('app:flashWindow', () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
+        mainWindow.flashFrame(true);
+    }
+});
+
 function sendSystemTheme() {
     if (mainWindow && !mainWindow.isDestroyed() && nativeTheme.themeSource === 'system') {
         mainWindow.webContents.send('systemThemeChanged', nativeTheme.shouldUseDarkColors);
@@ -2082,6 +2087,7 @@ function createWindow() {
     });
 
     mainWindow.on('focus', () => {
+        mainWindow.flashFrame(false);
         mainWindow.webContents.send('onBrowserFocus');
     });
 

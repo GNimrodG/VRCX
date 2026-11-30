@@ -23,14 +23,9 @@
                 <span v-if="isRealInstance(L.tag)">
                     <InstanceActionBar
                         class="mb-1"
-                        :showButtons="true"
-                        :showInstanceInfo="false"
                         :location="L.tag"
                         :shortname="L.shortName"
-                        :currentlocation="lastLocation.location"
                         :instance="instance"
-                        :friendcount="friendCount"
-                        :players="barPlayers"
                         :refresh-tooltip="t('dialog.user.info.refresh_instance_info')"
                         :on-refresh="refreshInstance" />
                 </span>
@@ -49,18 +44,12 @@
                                 class="inline-flex w-fit min-w-0 max-w-full border-muted-foreground/30 text-sm"
                                 :locationobject="L"
                                 :currentuserid="currentUser.id" />
-                            <InstanceActionBar
+                            <InstanceInfo
                                 class="inline-flex max-w-full shrink-0 border-muted-foreground/30 text-sm"
-                                :showButtons="false"
-                                :showInstanceInfo="true"
                                 :location="L.tag"
-                                :shortname="L.shortName"
-                                :currentlocation="lastLocation.location"
                                 :instance="instance"
                                 :friendcount="friendCount"
-                                :players="barPlayers"
-                                :refresh-tooltip="t('dialog.user.info.refresh_instance_info')"
-                                :on-refresh="refreshInstance" />
+                                :players="barPlayers" />
                         </div>
                     </div>
                     <img
@@ -127,6 +116,7 @@
 
     import IconFrame from '../../components/IconFrame.vue';
     import InstanceActionBar from '../../components/InstanceActionBar.vue';
+    import InstanceInfo from '../../components/InstanceInfo.vue';
     import LocationWorld from '../../components/LocationWorld.vue';
     import CurrentInstancePlayer from './CurrentInstancePlayer.vue';
 

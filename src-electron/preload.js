@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld('electron', {
     getNoUpdater: () => ipcRenderer.invoke('app:getNoUpdater'),
     getCanSelfUpdate: () => ipcRenderer.invoke('app:getCanSelfUpdate'),
     setTrayIconNotification: (color) => ipcRenderer.invoke('app:setTrayIconNotification', color),
+    flashWindow: () => ipcRenderer.invoke('app:flashWindow'),
     setThemeSource: (source) => ipcRenderer.invoke('app:setThemeSource', source),
     onSystemThemeChanged: (callback) => registerManagedListener('systemThemeChanged', callback),
     openFileDialog: () => ipcRenderer.invoke('dialog:openFile'),

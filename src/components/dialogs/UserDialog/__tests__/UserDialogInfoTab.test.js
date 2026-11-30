@@ -236,11 +236,11 @@ describe('UserDialogInfoTab.vue', () => {
     });
 
     describe('dom rendering', () => {
-        test('renders imported InstanceActionBar and Spinner components when conditions are met', () => {
+        test('renders imported InstanceInfo and InstanceActionBar components when conditions are met', () => {
             const wrapper = mountComponent();
 
             expect(wrapper.find('instance-action-bar-stub').exists()).toBe(true);
-            expect(wrapper.find('spinner-stub').exists()).toBe(true);
+            expect(wrapper.find('instance-info-stub').exists()).toBe(true);
         });
     });
 });

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent, h, KeepAlive, nextTick, reactive, ref } from 'vue';
+import { defineComponent, h, KeepAlive, nextTick, ref } from 'vue';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const L1 = 'wrld_00000000-0000-0000-0000-000000000001:1~region(eu)';
@@ -60,6 +60,7 @@ const { default: CurrentInstance } = await import('../CurrentInstance.vue');
 
 const stubs = {
     InstanceActionBar: true,
+    InstanceInfo: true,
     LocationWorld: true,
     IconFrame: true,
     CurrentInstancePlayer: true,

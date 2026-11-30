@@ -41,6 +41,16 @@ function installUnhandledRejectionReporting() {
     });
 }
 
+async function migrateLocalStorage() {
+    localStorage.removeItem('VRCX_recentActions');
+    for (const key of Object.keys(localStorage)) {
+        if (key.startsWith('vrcx:table:') || key.startsWith('reka:') || key === 'VRCX_MutualGraphExcludedFriends') {
+            await configRepository.setString(key, localStorage.getItem(key));
+            localStorage.removeItem(key);
+        }
+    }
+}
+
 export async function initInteropApi(isVrOverlay = false) {
     if (isVrOverlay) {
         if (WINDOWS) {
@@ -140,6 +150,7 @@ export async function initInteropApi(isVrOverlay = false) {
         }
 
         await configRepository.init();
+        await migrateLocalStorage();
         if (!WEB) {
             // The web client's VRCXStorage shim already implements
             // GetArray/SetArray/GetObject/SetObject natively — this
