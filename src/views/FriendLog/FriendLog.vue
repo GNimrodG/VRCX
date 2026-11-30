@@ -25,6 +25,7 @@
                                         'Friend',
                                         'Unfriend',
                                         'FriendRequest',
+                                        'PendingFriendRequestImport',
                                         'CancelFriendRequest',
                                         'DisplayName',
                                         'TrustLevel'

@@ -89,20 +89,24 @@ export function useUserDialogCommands(
 
     /**
      * @param {object} args
+     * @param {{ log?: boolean }} [options] Log: false skips the friend log entry (accepting an imported pending
+     *   request)
      */
-    function handleSendFriendRequest(args) {
+    function handleSendFriendRequest(args, { log = true } = {}) {
         const ref = cachedUsers.get(args.params.userId);
         if (typeof ref === 'undefined') {
             return;
         }
-        const friendLogHistory = {
-            created_at: new Date().toJSON(),
-            type: 'FriendRequest',
-            userId: ref.id,
-            displayName: ref.displayName
-        };
-        friendLogTable.value.data.push(friendLogHistory);
-        database.addFriendLogHistory(friendLogHistory);
+        if (log) {
+            const friendLogHistory = {
+                created_at: new Date().toJSON(),
+                type: 'FriendRequest',
+                userId: ref.id,
+                displayName: ref.displayName
+            };
+            friendLogTable.value.data.push(friendLogHistory);
+            database.addFriendLogHistory(friendLogHistory);
+        }
 
         const D = userDialog.value;
         if (D.visible === false || D.id !== args.params.userId) {
@@ -385,10 +389,12 @@ export function useUserDialogCommands(
                 handler: async (userId) => {
                     const key = getFriendRequest(userId);
                     if (key === '') {
+                        // incoming request VRCX never saw as a notification: VRChat treats this as an
+                        // accept; the discovery was logged as PendingFriendRequestImport on profile open
                         const args = await friendRequest.sendFriendRequest({
                             userId
                         });
-                        handleSendFriendRequest(args);
+                        handleSendFriendRequest(args, { log: false });
                     } else {
                         notificationRequest
                             .acceptFriendRequestNotification({

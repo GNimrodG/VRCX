@@ -77,6 +77,38 @@ export function getFriendRequest(userId) {
 }
 
 /**
+ * Record that a profile showed a pending incoming friend request VRCX never received as a
+ * notification, so a later accept isn't mistaken for a user-initiated request.
+ *
+ * @param {string} userId
+ * @param {string} displayName
+ */
+export function recordPendingFriendRequestImport(userId, displayName) {
+    if (getFriendRequest(userId) !== '') {
+        return;
+    }
+    const friendStore = useFriendStore();
+    const { friendLogTable } = storeToRefs(friendStore);
+    const data = friendLogTable.value.data;
+    for (let i = data.length - 1; i >= 0; i--) {
+        if (data[i].userId === userId) {
+            if (data[i].type === 'PendingFriendRequestImport') {
+                return;
+            }
+            break;
+        }
+    }
+    const friendLogHistory = {
+        created_at: new Date().toJSON(),
+        type: 'PendingFriendRequestImport',
+        userId,
+        displayName
+    };
+    data.push(friendLogHistory);
+    database.addFriendLogHistory(friendLogHistory);
+}
+
+/**
  * @param {string} userId
  */
 function deleteFriendRequest(userId) {

@@ -345,6 +345,20 @@ describe('useUserDialogCommands', () => {
             expect(userDialog.value.isFriend).toBe(true);
         });
 
+        it('Accept Friend Request without a local notification should not add a FriendRequest log', async () => {
+            friendRequest.sendFriendRequest.mockResolvedValue({
+                params: { userId: 'usr_test123' },
+                json: { success: true }
+            });
+            const { userDialogCommand } = useUserDialogCommands(userDialog, deps);
+            userDialogCommand('Accept Friend Request');
+            await vi.waitFor(() => {
+                expect(userDialog.value.isFriend).toBe(true);
+            });
+            expect(friendRequest.sendFriendRequest).toHaveBeenCalledWith({ userId: 'usr_test123' });
+            expect(database.addFriendLogHistory).not.toHaveBeenCalled();
+        });
+
         it('should set outgoingRequest when not success', async () => {
             friendRequest.sendFriendRequest.mockResolvedValue({
                 params: { userId: 'usr_test123' },

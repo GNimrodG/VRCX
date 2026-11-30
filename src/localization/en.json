@@ -444,6 +444,7 @@
                 "Friend": "New friend",
                 "Unfriend": "Unfriend",
                 "FriendRequest": "Friend request",
+                "PendingFriendRequestImport": "Pending friend request (imported)",
                 "CancelFriendRequest": "Cancel friend request",
                 "DisplayName": "Display name",
                 "TrustLevel": "Trust level"

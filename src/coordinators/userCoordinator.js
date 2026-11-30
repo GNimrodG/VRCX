@@ -34,7 +34,7 @@ import {
 import { runHandleUserUpdateFlow } from './userEventCoordinator';
 import { runUpdateCurrentUserLocationFlow } from './locationCoordinator';
 import { runUpdateFriendFlow } from './friendPresenceCoordinator';
-import { userOnFriend } from './friendRelationshipCoordinator';
+import { recordPendingFriendRequestImport, userOnFriend } from './friendRelationshipCoordinator';
 import { handleGroupRepresented } from './groupCoordinator';
 import { useAppearanceSettingsStore } from '../stores/settings/appearance';
 import { useAuthStore } from '../stores/auth';
@@ -475,6 +475,7 @@ export function showUserDialog(userId) {
                     favoriteStore.getCachedFavoritesByObjectId(D.id) || favoriteStore.isInAnyLocalFriendGroup(D.id);
                 if (D.ref.friendRequestStatus === 'incoming') {
                     D.incomingRequest = true;
+                    recordPendingFriendRequestImport(D.id, D.ref.displayName);
                 } else if (D.ref.friendRequestStatus === 'outgoing') {
                     D.outgoingRequest = true;
                 }
