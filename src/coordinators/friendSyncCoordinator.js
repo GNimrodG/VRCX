@@ -39,6 +39,40 @@ async function seedFriendOnlineSince(friendStore) {
     } catch (err) {
         console.error('Failed to seed friend online-since from feed', err);
     }
+    await seedFriendLocationSince(friendStore);
+}
+
+/**
+ * Fork: same problem for `$location_at` (the "Current Instance" timer): it is
+ * rebuilt as "now" on load. If the newest GPS/Online feed row is for the
+ * friend's current location, that row's time is when they arrived.
+ *
+ * @param {ReturnType<typeof useFriendStore>} friendStore
+ */
+async function seedFriendLocationSince(friendStore) {
+    try {
+        const online = [...friendStore.friends.values()].filter(
+            (ctx) => ctx.ref?.state === 'online' && ctx.ref.location && ctx.ref.location.startsWith('wrld_')
+        );
+        if (!online.length) {
+            return;
+        }
+        const latest = await database.getLatestLocationForUsers(online.map((ctx) => ctx.id));
+        for (const ctx of online) {
+            const row = latest.get(ctx.id);
+            const since = row ? Date.parse(row.created_at) : NaN;
+            if (
+                !Number.isNaN(since) &&
+                row.location === ctx.ref.location &&
+                ctx.ref.state === 'online' &&
+                since < ctx.ref.$location_at
+            ) {
+                ctx.ref.$location_at = since;
+            }
+        }
+    } catch (err) {
+        console.error('Failed to seed friend location-since from feed', err);
+    }
 }
 
 /**

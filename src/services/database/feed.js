@@ -140,6 +140,49 @@ const feed = {
         return result;
     },
 
+    /**
+     * Fork: latest known location + arrival time per user, from the newest GPS
+     * row and the newest Online/Offline row (an Online row carries the
+     * location the friend came online in). Lets a freshly loaded client show
+     * how long a friend has really been in their current instance.
+     *
+     * @param {string[]} userIds
+     * @returns {Promise<Map<string, { location: string; created_at: string }>>}
+     */
+    async getLatestLocationForUsers(userIds) {
+        const result = new Map();
+        if (!userIds?.length) {
+            return result;
+        }
+        const params = {};
+        const placeholders = userIds.map((id, i) => {
+            params[`@u${i}`] = id;
+            return `@u${i}`;
+        });
+        const inList = placeholders.join(', ');
+        await sqliteService.execute(
+            (dbRow) => {
+                const prev = result.get(dbRow[0]);
+                if (!prev || dbRow[2] > prev.created_at) {
+                    result.set(dbRow[0], { location: dbRow[1], created_at: dbRow[2] });
+                }
+            },
+            `SELECT user_id, location, created_at FROM ${dbVars.userPrefix}_feed_gps
+            WHERE id IN (
+                SELECT MAX(id) FROM ${dbVars.userPrefix}_feed_gps
+                WHERE user_id IN (${inList}) GROUP BY user_id
+            )
+            UNION ALL
+            SELECT user_id, location, created_at FROM ${dbVars.userPrefix}_feed_online_offline
+            WHERE type = 'Online' AND id IN (
+                SELECT MAX(id) FROM ${dbVars.userPrefix}_feed_online_offline
+                WHERE user_id IN (${inList}) GROUP BY user_id
+            )`,
+            params
+        );
+        return result;
+    },
+
     async searchFeedDatabase(
         search,
         filters,
