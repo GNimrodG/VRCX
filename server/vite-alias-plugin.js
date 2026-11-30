@@ -103,7 +103,14 @@ export function headlessAliasPlugin(
             if (!resolved) {
                 return null;
             }
-            const target = aliasMap.get(resolved);
+            // Found live (2026-11-30): on Windows an absolute `source` that Vite's
+            // own '@' alias already rewrote comes back with forward slashes
+            // (`D:/.../src/services/config.js`), while `aliasMap` is keyed with
+            // `path.join`'s backslashes, so the lookup silently missed and the
+            // real SQLite-backed `config.js` was bundled into the desktop client
+            // (`SQLite is not defined` at runtime, main layout never rendered).
+            // Linux never showed it, so CI and the Docker build stayed green.
+            const target = aliasMap.get(path.normalize(resolved));
             return target ?? null;
         }
     };

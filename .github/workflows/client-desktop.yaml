@@ -74,6 +74,12 @@ jobs:
             - name: Build the Vue app (PLATFORM=linux)
               run: pnpm run prod-linux
 
+            # Fails if an alias missed and the real SQLite-backed modules were
+            # bundled (`SQLite is not defined` at runtime); see
+            # build-scripts/check-client-bundle.js.
+            - name: Check the client bundle has no native SQLite
+              run: node build-scripts/check-client-bundle.js build/html
+
             # Downloads a self-contained .NET runtime (network access, a
             # separate step from the dotnet build above) then runs
             # electron-builder — produces build/VRCX_<version>_x64.AppImage.
@@ -147,3 +153,36 @@ jobs:
                   wait "$boot_pid" 2>/dev/null || true
                   echo "AppImage was still running after 10s — treating that as a successful boot."
                   cat appimage-boot.log
+
+    # The alias plugin matches modules by resolved *path*, and path separators
+    # differ on Windows: a missed alias there bundled the real SQLite-backed
+    # config into the desktop client and broke the main layout at runtime,
+    # while every Linux build stayed green (2026-11-30). The Windows release
+    # builds are the ones users run, so build both clients here on Windows too.
+    bundle-windows:
+        name: Client bundles (Windows)
+        runs-on: windows-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+            - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+            - name: Node.js
+              uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version: lts/*
+                  cache: pnpm
+
+            - uses: ./.github/actions/install-deps
+              with:
+                  cache-name: bundle-windows
+
+            - name: Build the desktop client (PLATFORM=linux)
+              run: pnpm run prod-linux
+
+            - name: Build the web client (PLATFORM=web)
+              run: pnpm run prod-web
+
+            - name: Check the client bundles have no native SQLite
+              run: node build-scripts/check-client-bundle.js build/html build/html-web
