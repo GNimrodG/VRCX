@@ -7,7 +7,11 @@ vi.mock('../../services/database', () => ({
         addNotificationToDatabase: vi.fn(),
         addNotificationV2ToDatabase: vi.fn(),
         updateNotificationExpired: vi.fn(),
-        seenNotificationV2: vi.fn()
+        seenNotificationV2: vi.fn(),
+        addFriendLogHistory: vi.fn(),
+        recordNotificationDelivery: vi.fn(() => Promise.resolve()),
+        getAllUserMemos: vi.fn(() => Promise.resolve([])),
+        upgradeDatabaseVersion: vi.fn(() => Promise.resolve())
     },
     dbVars: {
         maxTableSize: 1000
@@ -103,6 +107,7 @@ const { useNotificationStore } = await import('../notification');
 const { useGeneralSettingsStore } = await import('../settings/general');
 const { useUserStore } = await import('../user');
 const { useLocationStore } = await import('../location');
+const { useFriendStore } = await import('../friend');
 const { queryRequest } = await import('../../api');
 const { setTempAutoAcceptEnabled, setTempAutoAcceptUserIds } = await import('../../shared/utils/tempAutoAccept');
 
@@ -287,5 +292,42 @@ describe('notification store - temporary auto-accept from specific friends', () 
         receive('usr_listed');
         await Promise.resolve();
         expect(queryRequest.fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('notification store - imported ignored friend requests', () => {
+    const ignored = {
+        id: 'frq_old',
+        type: 'friendRequest',
+        senderUserId: 'usr_sender',
+        senderUsername: 'Sender',
+        created_at: '2024-12-05T19:20:11.291Z'
+    };
+    let notificationStore;
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        vi.clearAllMocks();
+        notificationStore = useNotificationStore();
+        useUserStore().currentUser = { id: 'usr_me', status: 'busy' };
+        vi.mocked(notificationRequest.getHiddenFriendRequests).mockResolvedValue({ json: [ignored] });
+    });
+
+    it('logs a PendingFriendRequestImport entry with the request received time, once', async () => {
+        await notificationStore.refreshNotifications();
+        await notificationStore.refreshNotifications();
+        expect(database.addFriendLogHistory).toHaveBeenCalledTimes(1);
+        expect(database.addFriendLogHistory).toHaveBeenCalledWith({
+            created_at: '2024-12-05T19:20:11.291Z',
+            type: 'PendingFriendRequestImport',
+            userId: 'usr_sender',
+            displayName: 'Sender'
+        });
+    });
+
+    it('skips senders who are already friends', async () => {
+        useFriendStore().friends.set('usr_sender', {});
+        await notificationStore.refreshNotifications();
+        expect(database.addFriendLogHistory).not.toHaveBeenCalled();
     });
 });

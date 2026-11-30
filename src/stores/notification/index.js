@@ -42,7 +42,7 @@ import { createOverlayDispatch } from './overlayDispatch';
 import { useAdvancedSettingsStore } from '../settings/advanced';
 import { useFavoriteStore } from '../favorite';
 import { useFriendStore } from '../friend';
-import { handleFriendAdd } from '../../coordinators/friendRelationshipCoordinator';
+import { handleFriendAdd, logPendingFriendRequestImport } from '../../coordinators/friendRelationshipCoordinator';
 import { useGameStore } from '../game';
 import { useGeneralSettingsStore } from '../settings/general';
 
@@ -892,6 +892,8 @@ export const useNotificationStore = defineStore('Notification', () => {
                             notificationId: json.id
                         }
                     });
+                    // still pending on VRChat's side: log when it was received
+                    logPendingFriendRequestImport(json.senderUserId, json.senderUsername, json.created_at);
                 }
                 params.offset += 100;
                 if (args.json.length < 100) {

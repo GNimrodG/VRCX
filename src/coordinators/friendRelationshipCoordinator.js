@@ -99,10 +99,54 @@ export function getIgnoredFriendRequest(userId) {
 }
 
 /**
- * Record that a profile showed a pending incoming friend request that isn't a live
- * `friendRequest` notification (an ignored one, or none at all), so a later accept isn't
- * mistaken for a user-initiated request. An ignored request is logged with its real
- * received time.
+ * Write a PendingFriendRequestImport friend-log entry for an incoming request that isn't a live
+ * `friendRequest` notification (an ignored one), so a later accept isn't mistaken for a
+ * user-initiated request. Idempotent: an entry with the same sender and received time is never
+ * added twice in memory, and the server's friend-log dedupe (`server/src/feed-dedup.js`) covers the
+ * database across restarts and across the server and every connected client.
+ *
+ * @param {string} userId
+ * @param {string} displayName
+ * @param {string} [createdAt] When VRChat received the request; omit when unknown (logs now, once)
+ */
+export function logPendingFriendRequestImport(userId, displayName, createdAt) {
+    if (!userId) {
+        return;
+    }
+    const friendStore = useFriendStore();
+    if (friendStore.friends.has(userId)) {
+        // already a friend: the request is stale, nothing is pending
+        return;
+    }
+    const { friendLogTable } = storeToRefs(friendStore);
+    const data = friendLogTable.value.data;
+    if (createdAt) {
+        if (data.some((e) => e.userId === userId && e.type === PENDING_IMPORT_TYPE && e.created_at === createdAt)) {
+            return;
+        }
+    } else {
+        for (let i = data.length - 1; i >= 0; i--) {
+            if (data[i].userId === userId) {
+                if (data[i].type === PENDING_IMPORT_TYPE) {
+                    return;
+                }
+                break;
+            }
+        }
+    }
+    const friendLogHistory = {
+        created_at: createdAt || new Date().toJSON(),
+        type: PENDING_IMPORT_TYPE,
+        userId,
+        displayName
+    };
+    data.push(friendLogHistory);
+    database.addFriendLogHistory(friendLogHistory);
+}
+
+/**
+ * Profile-open path: the profile shows a pending incoming request but there is no live
+ * `friendRequest` notification. Uses the imported ignored request's real received time when there is one.
  *
  * @param {string} userId
  * @param {string} displayName
@@ -111,26 +155,7 @@ export function recordPendingFriendRequestImport(userId, displayName) {
     if (getFriendRequest(userId) !== '') {
         return;
     }
-    const ignored = getIgnoredFriendRequest(userId);
-    const friendStore = useFriendStore();
-    const { friendLogTable } = storeToRefs(friendStore);
-    const data = friendLogTable.value.data;
-    for (let i = data.length - 1; i >= 0; i--) {
-        if (data[i].userId === userId) {
-            if (data[i].type === PENDING_IMPORT_TYPE) {
-                return;
-            }
-            break;
-        }
-    }
-    const friendLogHistory = {
-        created_at: ignored?.created_at || new Date().toJSON(),
-        type: PENDING_IMPORT_TYPE,
-        userId,
-        displayName
-    };
-    data.push(friendLogHistory);
-    database.addFriendLogHistory(friendLogHistory);
+    logPendingFriendRequestImport(userId, displayName, getIgnoredFriendRequest(userId)?.created_at);
 }
 
 /**
