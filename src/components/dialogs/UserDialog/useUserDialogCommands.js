@@ -123,15 +123,17 @@ export function useUserDialogCommands(
 
     /**
      * @param {object} args
+     * @param {{ type?: string }} [options] Type: friend log type to write (declining a pending incoming request logs
+     *   PendingFriendRequestDeclined, so it isn't mistaken for cancelling a request you sent)
      */
-    function handleCancelFriendRequest(args) {
+    function handleCancelFriendRequest(args, { type = 'CancelFriendRequest' } = {}) {
         const ref = cachedUsers.get(args.params.userId);
         if (typeof ref === 'undefined') {
             return;
         }
         const friendLogHistory = {
             created_at: new Date().toJSON(),
-            type: 'CancelFriendRequest',
+            type,
             userId: ref.id,
             displayName: ref.displayName
         };
@@ -142,6 +144,7 @@ export function useUserDialogCommands(
             return;
         }
         D.outgoingRequest = false;
+        D.incomingRequest = false;
     }
 
     /**
@@ -444,19 +447,33 @@ export function useUserDialogCommands(
                 }),
                 handler: async (userId) => {
                     const key = getFriendRequest(userId);
-                    if (key === '') {
-                        const args = await friendRequest.cancelFriendRequest({
-                            userId
-                        });
-                        handleCancelFriendRequest(args);
-                    } else {
-                        notificationRequest
-                            .hideNotification({
-                                notificationId: key
-                            })
-                            .then(() => {
-                                useNotificationStore().handleNotificationHide(key);
+                    // clear the profile's request dot right away, put it back if the API call fails
+                    const D = userDialog.value;
+                    const wasIncoming = D.id === userId && D.incomingRequest;
+                    if (wasIncoming) {
+                        D.incomingRequest = false;
+                    }
+                    try {
+                        if (key === '') {
+                            const ignoredId = getIgnoredFriendRequest(userId)?.id;
+                            const args = await friendRequest.cancelFriendRequest({
+                                userId
                             });
+                            handleCancelFriendRequest(args, { type: 'PendingFriendRequestDeclined' });
+                            if (ignoredId) {
+                                useNotificationStore().handleNotificationHide(ignoredId);
+                            }
+                        } else {
+                            await notificationRequest.hideNotification({
+                                notificationId: key
+                            });
+                            useNotificationStore().handleNotificationHide(key);
+                        }
+                    } catch (err) {
+                        if (wasIncoming && D.id === userId) {
+                            D.incomingRequest = true;
+                        }
+                        console.error('Declining friend request failed', err);
                     }
                 }
             },
