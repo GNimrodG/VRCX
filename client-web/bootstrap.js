@@ -35,9 +35,9 @@
 import qrcode from 'qrcode-generator';
 
 import { AppDebug } from '../src/services/appConfig.js';
-import { CONFIG_CHANGED_TYPE, handleConfigFrame } from './shims/config-sync.js';
 import { clientId } from './shims/rpc-client.js';
 import { createStreamReconnector } from './shims/stream-reconnect.js';
+import { isInternalFrame, tapInternalFrame } from './shims/stream-frames.js';
 
 const root = document.getElementById('root');
 
@@ -70,32 +70,23 @@ function installGroupInstanceRelayTap() {
                 return;
             }
             this.addEventListener('open', () => reconnector.onOpen());
-            this.addEventListener('close', () => reconnector.onClose());
+            // Synthetic server frames (settings sync, group instances) are applied
+            // here and kept from `.onmessage`: `handlePipeline` would log them.
+            let onmessage = null;
+            Object.defineProperty(this, 'onmessage', {
+                get: () => onmessage,
+                set: (handler) => {
+                    onmessage = handler;
+                    this.addEventListener('message', (event) => {
+                        if (!isInternalFrame(event.data)) {
+                            onmessage?.call(this, event);
+                        }
+                    });
+                },
+                configurable: true
+            });
             this.addEventListener('message', (event) => {
-                let frame;
-                try {
-                    frame = JSON.parse(event.data);
-                } catch {
-                    return;
-                }
-                if (frame?.type === CONFIG_CHANGED_TYPE) {
-                    handleConfigFrame(frame);
-                    return;
-                }
-                if (frame?.type !== 'vrcx-headless-group-instances') {
-                    return;
-                }
-                let payload;
-                try {
-                    payload = JSON.parse(frame.content);
-                } catch {
-                    return;
-                }
-                import('../src/coordinators/groupCoordinator.js').then(
-                    ({ handleGroupUserInstances }) => {
-                        handleGroupUserInstances({ json: payload });
-                    }
-                );
+                tapInternalFrame(event.data);
             });
         }
     }

@@ -16,6 +16,12 @@ import { createHttpServer } from '../src/http-server.js';
 import { generateTotpCode, generateTotpSecret } from '../src/totp.js';
 
 describe('configChangeFrame', () => {
+    it('does not relay derived caches every client rewrites itself', () => {
+        expect(
+            configChangeFrame({ target: 'config', method: 'setString', args: ['VRCX_currentUserGroups_usr_1', '[]'] })
+        ).toBeNull();
+    });
+
     it('describes config writes only', () => {
         expect(JSON.parse(configChangeFrame({ target: 'config', method: 'setBool', args: ['k', true] }))).toEqual({
             type: CONFIG_CHANGED_TYPE,

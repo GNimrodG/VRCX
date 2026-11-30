@@ -15,6 +15,13 @@ export const CONFIG_CHANGED_TYPE = 'vrcx-headless-config-changed';
 
 const WRITE_METHODS = new Set(['setString', 'setBool', 'setInt', 'setFloat', 'setObject', 'setArray', 'remove']);
 
+/**
+ * Keys every client rewrites on its own, as a cache derived from VRChat data
+ * (the user's group list, saved after each refresh). Relaying them would make
+ * every other window ask for a reload over a value it is about to compute itself.
+ */
+const DERIVED_KEY_PREFIXES = ['VRCX_currentUserGroups_'];
+
 /** Past this size the value is left out and clients re-read the key instead. */
 const MAX_INLINE_VALUE_BYTES = 64 * 1024;
 
@@ -36,6 +43,9 @@ export function configChangeFrame(request) {
     }
     const [key, value] = Array.isArray(request.args) ? request.args : [];
     if (typeof key !== 'string') {
+        return null;
+    }
+    if (DERIVED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) {
         return null;
     }
     const frame = { type: CONFIG_CHANGED_TYPE, key, method: request.method };

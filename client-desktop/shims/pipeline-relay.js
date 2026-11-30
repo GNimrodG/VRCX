@@ -32,33 +32,11 @@
  * frame to `.onmessage` but never did that second tap.
  */
 import { AppDebug } from '../../src/services/appConfig.js';
-import { handleGroupUserInstances } from '../../src/coordinators/groupCoordinator.js';
-import { tapConfigFrame } from '../../client-web/shims/config-sync.js';
+import { tapInternalFrame } from '../../client-web/shims/stream-frames.js';
 import { createStreamReconnector } from '../../client-web/shims/stream-reconnect.js';
 
 const RELAY_DOMAIN = 'vrcx-desktop-stream:';
 
-/**
- * @param {string} data
- */
-function tapGroupInstanceFrame(data) {
-    let frame;
-    try {
-        frame = JSON.parse(data);
-    } catch {
-        return;
-    }
-    if (frame?.type !== 'vrcx-headless-group-instances') {
-        return;
-    }
-    let payload;
-    try {
-        payload = JSON.parse(frame.content);
-    } catch {
-        return;
-    }
-    handleGroupUserInstances({ json: payload });
-}
 
 export function installPipelineRelay() {
     AppDebug.websocketDomain = RELAY_DOMAIN;
@@ -103,8 +81,11 @@ export function installPipelineRelay() {
                 socket.onopen?.();
                 break;
             case 'message':
-                tapGroupInstanceFrame(evt.data);
-                tapConfigFrame(evt.data);
+                // These frames are not VRChat pipeline events: `handlePipeline`
+                // would log them ("Unknown pipeline type" / "missing content").
+                if (tapInternalFrame(evt.data)) {
+                    break;
+                }
                 socket.onmessage?.({ data: evt.data });
                 break;
             case 'close':
