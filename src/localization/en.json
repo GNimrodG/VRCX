@@ -208,7 +208,7 @@
         "online": "ONLINE",
         "active": "ACTIVE",
         "offline": "OFFLINE",
-        "pending_offline": "Pending Offline",
+        "offline_for": "Offline for",
         "settings": {
             "display": "Display",
             "sort": "Sort",

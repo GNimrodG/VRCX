@@ -149,6 +149,7 @@ export async function runUpdateFriendFlow(
             console.log(`${ctx.name} pendingOfflineCancelTime ${time}`);
         }
         ctx.pendingOffline = false;
+        ctx.pendingOfflineSince = 0;
         pendingOfflineMap.delete(id);
     }
     const isVIP = localFavoriteFriends.has(id);
@@ -222,13 +223,15 @@ export async function runUpdateFriendFlow(
         if (AppDebug.debugFriendState) {
             console.log(ctx.name, 'pendingOfflineBegin');
         }
+        const startTime = now();
         pendingOfflineMap.set(id, {
-            startTime: now(),
+            startTime,
             newState: stateInput,
             previousLocation: location,
             previousLocationAt: $location_at
         });
         ctx.pendingOffline = true;
+        ctx.pendingOfflineSince = startTime;
         friendStore.reindexSortedFriend(ctx);
         return;
     }
@@ -263,6 +266,7 @@ export async function runPendingOfflineTickFlow({ now = Date.now, nowIso = () =>
                 continue;
             }
             ctx.pendingOffline = false;
+            ctx.pendingOfflineSince = 0;
             if (pending.newState === ctx.state) {
                 console.error(ctx.name, 'pendingOfflineCancelledStateMatched, this should never happen');
                 pendingOfflineMap.delete(id);

@@ -170,6 +170,28 @@ describe('FriendItem.vue', () => {
         expect(mocks.showUserDialog).not.toHaveBeenCalled();
     });
 
+    describe('pending offline', () => {
+        test('shows an elapsed offline timer while pending', () => {
+            const wrapper = mountItem({
+                friend: makeFriend({
+                    state: 'online',
+                    pendingOffline: true,
+                    pendingOfflineSince: Date.now() - 5000
+                })
+            });
+
+            expect(wrapper.text()).toContain('side_panel.offline_for');
+            expect(wrapper.text()).toMatch(/0:0[4-6]/);
+            expect(wrapper.find('[data-testid="location"]').exists()).toBe(false);
+        });
+
+        test('does not show the timer when not pending', () => {
+            const wrapper = mountItem({ friend: makeFriend({ state: 'online' }) });
+
+            expect(wrapper.text()).not.toContain('side_panel.offline_for');
+        });
+    });
+
     describe('showStatusInsteadOfPrivate', () => {
         const privateFriend = (statusDescription) =>
             makeFriend({

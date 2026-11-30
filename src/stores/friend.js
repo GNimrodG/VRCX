@@ -498,6 +498,7 @@ export const useFriendStore = defineStore('Friend', () => {
             ref,
             name,
             pendingOffline: false,
+            pendingOfflineSince: 0,
             $nickName: ''
         });
         if (watchState.isFriendsLoaded) {

@@ -36,7 +36,8 @@
                 }}</span>
                 <template v-else>
                     <div v-if="friend.pendingOffline" class="extra block truncate text-xs">
-                        {{ t('side_panel.pending_offline') }}
+                        {{ t('side_panel.offline_for') }}
+                        <ElapsedTimer :since="friend.pendingOfflineSince" />
                     </div>
                     <template v-else-if="isGroupByInstance">
                         <div class="flex items-center">
@@ -86,6 +87,7 @@
 
     import Location from '@/components/Location.vue';
     import Timer from '@/components/Timer.vue';
+    import ElapsedTimer from '@/components/ElapsedTimer.vue';
     import IconFrame from '@/components/IconFrame.vue';
 
     import { useAppearanceSettingsStore, useFriendStore } from '../../../stores';
