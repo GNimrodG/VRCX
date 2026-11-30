@@ -211,8 +211,8 @@
                         cn('flex items-center gap-0.5', instance?.hasCapacityForYou === false ? 'text-red-500' : null)
                     ">
                     <UsersRound class="h-4 w-4" />
-                    <span v-if="resolvedInstanceLocation === locationStore.lastLocation.location">
-                        {{ locationStore.lastLocation.playerList.size }}/{{ instance?.capacity }}
+                    <span v-if="instancePlayerCount !== null">
+                        {{ instancePlayerCount }}/{{ instance?.capacity }}
                     </span>
 
                     <span v-else-if="instance?.userCount"> {{ instance.userCount }}/{{ instance?.capacity }} </span>
@@ -451,6 +451,10 @@
             type: String,
             default: ''
         },
+        players: {
+            type: Array,
+            default: null
+        },
         showLaunch: {
             type: Boolean,
             default: true
@@ -611,19 +615,36 @@
         return description;
     });
 
-    // Fork addition: the pill's tooltip lists who is in the instance when it is
-    // the logged-in user's current (or last known) one. The snapshot is the
-    // same data the Current Instance view shows, and is synced to web clients.
+    // Fork addition: the pill lists who is in the instance and counts them.
+    // The Current Instance view passes `players` itself (it also shows the
+    // last known instance after the game closed). Everywhere else this is the
+    // logged-in user's *current* instance, read from the synced snapshot so a
+    // web client, which has no live player list, still gets a count and names.
     const MAX_TOOLTIP_PLAYERS = 40;
-    const instancePlayers = computed(() => {
-        const current = currentInstanceSnapshot.value;
-        if (!current || current.location !== resolvedInstanceLocation.value) {
-            return [];
+    const knownPlayers = computed(() => {
+        if (props.players) {
+            return props.players;
         }
-        return current.players
-            .map((p) => userStore.cachedUsers.get(p.userId)?.displayName || p.displayName || p.userId)
-            .sort((a, b) => a.localeCompare(b));
+        const current = currentInstanceSnapshot.value;
+        if (current?.gameRunning && current.location === resolvedInstanceLocation.value) {
+            return current.players;
+        }
+        return null;
     });
+    const instancePlayerCount = computed(() => {
+        if (props.players) {
+            return props.players.length;
+        }
+        if (resolvedInstanceLocation.value === locationStore.lastLocation.location) {
+            return locationStore.lastLocation.playerList.size;
+        }
+        return knownPlayers.value ? knownPlayers.value.length : null;
+    });
+    const instancePlayers = computed(() =>
+        (knownPlayers.value ?? [])
+            .map((p) => userStore.cachedUsers.get(p.userId)?.displayName || p.displayName || p.userId)
+            .sort((a, b) => a.localeCompare(b))
+    );
     const instancePlayerNames = computed(() => instancePlayers.value.slice(0, MAX_TOOLTIP_PLAYERS));
     const instancePlayersHidden = computed(() => Math.max(0, instancePlayers.value.length - MAX_TOOLTIP_PLAYERS));
 

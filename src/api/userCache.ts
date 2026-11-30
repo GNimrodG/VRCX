@@ -3,10 +3,46 @@
 // (`server/src/user-cache.js`) instead of spending a VRChat API call.
 import type { Json } from '../types/vrcx';
 import { applyUser } from '../coordinators/userCoordinator';
+import { createRateLimiter } from '../shared/utils/throttle';
+import { executeWithBackoff } from '../shared/utils/retry';
 import { useUserStore } from '../stores';
 import userRequest from './user';
 
 type StoredUser = { user: Json<any>; fetchedAt: number } | null;
+
+// Protects the account's rate limit when many unseen users are wanted at once
+// (a full instance's worth). Only the real VRChat call goes through this: a
+// hit in the server's cache is a cheap local lookup and is never delayed.
+// A sliding window (at most 10 calls per 10 s, so a lone request is immediate),
+// at most 2 in flight, and a backoff when VRChat answers 429.
+const API_LIMIT_PER_INTERVAL = 10;
+const API_INTERVAL_MS = 10_000;
+const API_MAX_CONCURRENT = 2;
+const limiter = createRateLimiter({ limitPerInterval: API_LIMIT_PER_INTERVAL, intervalMs: API_INTERVAL_MS });
+let active = 0;
+const waiting: Array<() => void> = [];
+
+const isRateLimited = (err: unknown) =>
+    /(^|\D)429(\D|$)/.test(typeof err === 'string' ? err : JSON.stringify(err) + String(err));
+
+async function throttledGetUser(params: { userId: string }) {
+    while (active >= API_MAX_CONCURRENT) {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+    active++;
+    try {
+        return await limiter.schedule(() =>
+            executeWithBackoff(() => userRequest.getUser(params), {
+                maxRetries: 3,
+                baseDelay: 5000,
+                shouldRetry: isRateLimited
+            })
+        );
+    } finally {
+        active--;
+        waiting.shift()?.();
+    }
+}
 
 /**
  * `userRequest.getUser`, except a user this client has never held in memory is
@@ -38,5 +74,5 @@ export async function getUserPreferCache(params: { userId: string }) {
             return { json, params, ref: applyUser(json) };
         }
     }
-    return userRequest.getUser(params);
+    return throttledGetUser(params);
 }
