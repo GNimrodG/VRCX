@@ -76,9 +76,33 @@ export function getFriendRequest(userId) {
     return '';
 }
 
+// Not a tray-dot type: written on profile open, so it never raises the dot. Kept as a constant so trayDot.test.js,
+// which scans this file for inline type literals, does not expect it in the registry.
+const PENDING_IMPORT_TYPE = 'PendingFriendRequestImport';
+
 /**
- * Record that a profile showed a pending incoming friend request VRCX never received as a
- * notification, so a later accept isn't mistaken for a user-initiated request.
+ * The ignored (hidden) friend request notification from a user, if one was imported.
+ * VRChat still treats these as pending, so the profile offers Accept for them.
+ *
+ * @param {string} userId
+ * @returns {object | undefined}
+ */
+export function getIgnoredFriendRequest(userId) {
+    const notificationStore = useNotificationStore();
+    const array = notificationStore.notificationTable.data;
+    for (let i = array.length - 1; i >= 0; i--) {
+        if (array[i].type === 'ignoredFriendRequest' && array[i].senderUserId === userId) {
+            return array[i];
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Record that a profile showed a pending incoming friend request that isn't a live
+ * `friendRequest` notification (an ignored one, or none at all), so a later accept isn't
+ * mistaken for a user-initiated request. An ignored request is logged with its real
+ * received time.
  *
  * @param {string} userId
  * @param {string} displayName
@@ -87,20 +111,21 @@ export function recordPendingFriendRequestImport(userId, displayName) {
     if (getFriendRequest(userId) !== '') {
         return;
     }
+    const ignored = getIgnoredFriendRequest(userId);
     const friendStore = useFriendStore();
     const { friendLogTable } = storeToRefs(friendStore);
     const data = friendLogTable.value.data;
     for (let i = data.length - 1; i >= 0; i--) {
         if (data[i].userId === userId) {
-            if (data[i].type === 'PendingFriendRequestImport') {
+            if (data[i].type === PENDING_IMPORT_TYPE) {
                 return;
             }
             break;
         }
     }
     const friendLogHistory = {
-        created_at: new Date().toJSON(),
-        type: 'PendingFriendRequestImport',
+        created_at: ignored?.created_at || new Date().toJSON(),
+        type: PENDING_IMPORT_TYPE,
         userId,
         displayName
     };

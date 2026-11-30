@@ -35,6 +35,7 @@ import { recordRecentAction } from '../../../composables/useRecentActions';
  * @param deps.showModerationReportDialog
  * @param deps.showGalleryPage
  * @param deps.getFriendRequest
+ * @param deps.getIgnoredFriendRequest
  * @param deps.handleFriendDelete
  * @param deps.applyPlayerModeration
  * @param deps.handlePlayerModerationDelete
@@ -66,6 +67,7 @@ export function useUserDialogCommands(
         showModerationReportDialog,
         showGalleryPage,
         getFriendRequest,
+        getIgnoredFriendRequest,
         handleFriendDelete,
         applyPlayerModeration,
         handlePlayerModerationDelete,
@@ -389,8 +391,30 @@ export function useUserDialogCommands(
                 handler: async (userId) => {
                     const key = getFriendRequest(userId);
                     if (key === '') {
-                        // incoming request VRCX never saw as a notification: VRChat treats this as an
-                        // accept; the discovery was logged as PendingFriendRequestImport on profile open
+                        // No live friendRequest notification. VRChat still lists an ignored (hidden) request
+                        // as pending, so accept that notification when we imported one; otherwise (or if
+                        // that fails) sending a request is treated by VRChat as an accept. Either way the
+                        // discovery was logged as PendingFriendRequestImport on profile open.
+                        const ignoredId = getIgnoredFriendRequest(userId)?.id;
+                        if (ignoredId) {
+                            try {
+                                const args = await notificationRequest.acceptFriendRequestNotification({
+                                    notificationId: ignoredId
+                                });
+                                useNotificationStore().handleNotificationAccept(args);
+                                const D = userDialog.value;
+                                if (D.id === userId) {
+                                    D.isFriend = true;
+                                    D.incomingRequest = false;
+                                }
+                                return;
+                            } catch (err) {
+                                console.error(
+                                    'Accepting ignored friend request failed, sending a request instead',
+                                    err
+                                );
+                            }
+                        }
                         const args = await friendRequest.sendFriendRequest({
                             userId
                         });

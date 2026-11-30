@@ -103,7 +103,11 @@
     import { useUserDialogCommands } from './useUserDialogCommands';
     import { showAvatarDialog, showAvatarAuthorDialog } from '../../../coordinators/avatarCoordinator';
     import { showUserDialog, refreshUserDialogAvatars } from '../../../coordinators/userCoordinator';
-    import { getFriendRequest, handleFriendDelete } from '../../../coordinators/friendRelationshipCoordinator';
+    import {
+        getFriendRequest,
+        getIgnoredFriendRequest,
+        handleFriendDelete
+    } from '../../../coordinators/friendRelationshipCoordinator';
 
     import DialogJsonTab from '../DialogJsonTab.vue';
     import SendInviteDialog from '../InviteDialog/SendInviteDialog.vue';
@@ -209,6 +213,7 @@
         showModerationReportDialog,
         showGalleryPage,
         getFriendRequest,
+        getIgnoredFriendRequest,
         handleFriendDelete,
         applyPlayerModeration,
         handlePlayerModerationDelete,
