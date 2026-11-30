@@ -20,6 +20,13 @@
                 placeholder="e.g. --fps=144 --enable-sdk-log-levels"
                 input-class="resize-none" />
 
+            <template v-if="lastLaunchArguments">
+                <div class="text-sm">
+                    {{ t('dialog.launch_options.last_launch_arguments') }}
+                </div>
+                <div class="text-xs font-mono break-all select-text">{{ lastLaunchArguments }}</div>
+            </template>
+
             <template v-if="showPathOverride">
                 <div class="text-sm">
                     {{ t('dialog.launch_options.path_override') }}
@@ -61,7 +68,7 @@
 
 <script setup>
     import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-    import { computed, ref } from 'vue';
+    import { computed, ref, watch } from 'vue';
     import { Button } from '@/components/ui/button';
     import { InputGroupTextareaField } from '@/components/ui/input-group';
     import { storeToRefs } from 'pinia';
@@ -85,10 +92,18 @@
         vrcLaunchPathOverride: ''
     });
 
+    const lastLaunchArguments = ref('');
+
     const isLinux = computed(() => LINUX);
     // Fork (VRCX-Headless): Windows-path override, usable on any Windows host,
     // including the Electron build (see launch.js).
     const showPathOverride = computed(() => !isLinux.value || isHostWindows());
+
+    watch(isLaunchOptionsDialogVisible, async (visible) => {
+        if (visible) {
+            lastLaunchArguments.value = await AppApi.GetVRChatLaunchArguments().catch(() => '');
+        }
+    });
 
     function init() {
         configRepository

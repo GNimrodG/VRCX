@@ -38,8 +38,10 @@ vi.mock('../../../../coordinators/friendRelationshipCoordinator', () => ({
     confirmDeleteFriend: (...args) => mocks.confirmDeleteFriend(...args)
 }));
 
-vi.mock('../../../../composables/useRecentActions', () => ({
-    isActionRecent: (...args) => mocks.isActionRecent(...args)
+vi.mock('../../../../composables/useRecentActions', async (importOriginal) => ({
+    ...(await importOriginal()),
+    isAnyActionRecent: (userId, actionTypes) =>
+        actionTypes.some((actionType) => mocks.isActionRecent(userId, actionType))
 }));
 
 vi.mock('../../../../shared/utils', async (importOriginal) => ({

@@ -54,7 +54,8 @@ vi.mock('../../shared/constants', () => ({
 
 vi.mock('../../shared/utils', () => ({
     getGroupName: (...args) => mocks.getGroupName(...args),
-    parseLocation: (...args) => mocks.parseLocation(...args)
+    parseLocation: (...args) => mocks.parseLocation(...args),
+    translateAccessType: () => ''
 }));
 
 vi.mock('lucide-vue-next', () => ({

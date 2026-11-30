@@ -83,13 +83,6 @@ vi.mock('../../stores', () => ({
     })
 }));
 
-// Fork addition: the pill tooltip's player list. `{ value: null }` survives the
-// storeToRefs mock above (it unwraps `.value`, falling back to the object when
-// that is null), so the component still reads `snapshot.value` as a ref.
-vi.mock('../../stores/currentInstance', () => ({
-    useCurrentInstanceStore: () => ({ snapshot: { value: null } })
-}));
-
 vi.mock('../../composables/useInviteChecks', () => ({
     useInviteChecks: () => ({
         checkCanInviteSelf: (...args) => mocks.checkCanInviteSelf(...args)
@@ -174,7 +167,9 @@ function mountBar(props = {}) {
             historyTooltip: 'history',
             onRefresh: vi.fn(),
             onHistory: vi.fn(),
-            ...props
+            ...props,
+            // The component no longer has a showRefresh switch: no callback, no button.
+            ...(props.showRefresh === false ? { onRefresh: null } : {})
         },
         global: {
             stubs: {
@@ -233,7 +228,6 @@ describe('InstanceActionBar.vue', () => {
 
     it('launch button opens launch dialog with resolved launchLocation', async () => {
         const wrapper = mountBar({
-            launchLocation: 'wrld_launch:222',
             showRefresh: false,
             showHistory: false,
             showInstanceInfo: false
@@ -243,7 +237,7 @@ describe('InstanceActionBar.vue', () => {
 
         await launchBtn.trigger('click');
 
-        expect(mocks.showLaunchDialog).toHaveBeenCalledWith('wrld_launch:222');
+        expect(mocks.showLaunchDialog).toHaveBeenCalledWith('wrld_base:111');
     });
 
     it('invite button sends self-invite when canOpenInstanceInGame is false', async () => {
@@ -287,6 +281,7 @@ describe('InstanceActionBar.vue', () => {
     it('refresh/history callbacks run when buttons clicked', async () => {
         const onRefresh = vi.fn();
         const onHistory = vi.fn();
+        mocks.checkCanInviteSelf.mockReturnValue(false);
         mocks.currentUser.id = 'usr_other';
         const wrapper = mountBar({
             onRefresh,
