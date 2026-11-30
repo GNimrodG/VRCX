@@ -7,7 +7,7 @@ This fork splits [VRCX](https://github.com/vrcx-team/VRCX) into two pieces:
 
 Upstream is a fast-moving, UI-heavy project, and `.github/CONTRIBUTING.md` says UI PRs are declined there, so **everything we diverge on is permanently ours to maintain**. This document exists to make each upstream merge mechanical rather than archaeological.
 
-**Layout of this guide:** §1–§4, §6–§8 live here; the big reference sections are split out and loaded on demand — §5 → [`docs/patch-inventory.md`](docs/patch-inventory.md), §9 → [`docs/known-limitations.md`](docs/known-limitations.md), §10 → [`docs/release.md`](docs/release.md). Section numbers are stable, so `§5`/`§9`/`§10` references anywhere still resolve.
+**Layout of this guide:** §1–§4, §6–§8 live here; the big reference sections are split out and loaded on demand — §5 → [`docs/patch-inventory.md`](docs/patch-inventory.md) (index) + [`docs/patch-inventory/`](docs/patch-inventory/) (entries), §9 → [`docs/known-limitations.md`](docs/known-limitations.md), §10 → [`docs/release.md`](docs/release.md). Section numbers are stable, so `§5`/`§9`/`§10` references anywhere still resolve.
 
 **Keep the README's "What this fork adds" list current.** Whenever you add, remove or materially change a user-visible feature, setting, server capability, platform support or release behaviour, update that section of `README.md` in the same change (one short bullet, user-facing wording, in the matching sub-list). List new user-facing features only: no bug fixes, and nothing the fork broke and then repaired. It is separate from §5, which logs *how* upstream files were edited.
 
@@ -235,7 +235,7 @@ One benign-looking edge to leave alone: `src/stores/gameLog/index.js:5` imports 
 
 ## 5. Patch inventory
 
-**Full table: [`docs/patch-inventory.md`](docs/patch-inventory.md)** — read it before editing any upstream-owned file, and when resolving an upstream-merge conflict (find the file's row, then re-apply the change from its anchor).
+**Index: [`docs/patch-inventory.md`](docs/patch-inventory.md)**, with the entries split by topic into [`docs/patch-inventory/`](docs/patch-inventory/). When resolving an upstream-merge conflict, look the file up in the index's path index and open only the topic file(s) it points to, then re-apply each row from its anchor. Before editing an upstream-owned file, check the same index; when you add an entry, the index says which topic file it goes in and what else to update (path index).
 
 Invariant 6 still applies: every unavoidable edit to `src/**`, `Dotnet/**`, `src-electron/**` or other upstream-owned files gets a row there, with enough anchor context to re-find it after upstream reformats the file. Prefer aliasing (invariants 2–3); the table has no size cap.
 
