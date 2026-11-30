@@ -23,7 +23,7 @@ vi.mock('../../../composables/useUserDisplay', () => ({
     useUserDisplay: () => ({ userImage: () => '', userStatusClass: () => '' })
 }));
 vi.mock('../../../shared/utils', () => ({
-    compareByDisplayName: () => 0,
+    compareByDisplayName: (a, b) => a.displayName.localeCompare(b.displayName),
     isRealInstance: () => true,
     timeToText: () => '1m',
     parseLocation: (tag) => {
@@ -46,8 +46,8 @@ vi.mock('../../../stores', async () => {
         useUserStore: () => state.user
     };
 });
-vi.mock('../../../stores/currentInstance', () => ({
-    orderPlayers: (rows) => rows,
+vi.mock('../../../stores/currentInstance', async (importOriginal) => ({
+    orderPlayers: (await importOriginal()).orderPlayers,
     useCurrentInstanceStore: () => ({ snapshot: mocks.snapshot })
 }));
 vi.mock('@/components/ui/avatar', () => ({
@@ -58,14 +58,9 @@ vi.mock('@/components/ui/avatar', () => ({
 
 const { default: CurrentInstance } = await import('../CurrentInstance.vue');
 
-const stubs = {
-    InstanceActionBar: true,
-    InstanceInfo: true,
-    LocationWorld: true,
-    IconFrame: true,
-    CurrentInstancePlayer: true,
-    User: true
-};
+// The card itself (InstanceCard) has its own tests; here it is a stub that
+// records what the page feeds it.
+const stubs = { InstanceCard: true };
 
 const snapshotFor = (location) => ({
     location,
@@ -131,5 +126,46 @@ describe('CurrentInstance (hidden tab)', () => {
         page.value = 'instance';
         await flushPromises();
         expect(mocks.getInstance).not.toHaveBeenCalled();
+    });
+
+    describe('what the page gives the shared card', () => {
+        const NOW = Date.parse('2026-11-30T12:00:00Z');
+
+        test('players here first (alphabetical), then leavers by most recent leave, with frozen times', async () => {
+            snapshot.value = {
+                location: L1,
+                worldName: 'Remembered World',
+                gameRunning: false,
+                updatedAt: NOW,
+                players: [
+                    { userId: 'usr_zed', displayName: 'Zed', joinTime: 10, leftTime: 0 },
+                    { userId: 'usr_amy', displayName: 'Amy', joinTime: 20, leftTime: 0 },
+                    { userId: 'usr_old', displayName: 'Old', joinTime: 30, leftTime: NOW - 5000 },
+                    { userId: 'usr_new', displayName: 'New', joinTime: 40, leftTime: NOW - 1000 }
+                ]
+            };
+            const wrapper = mountHost();
+            await flushPromises();
+            const card = wrapper.findComponent({ name: 'InstanceCard' });
+
+            const users = card.props('users');
+            expect(users.map((u) => u.displayName)).toEqual(['Amy', 'Zed', 'New', 'Old']);
+            // present when we left: frozen at the moment the game closed
+            expect(users[0].$frozenAt).toBe(NOW);
+            // left earlier: frozen at their own leave time
+            expect(users.find((u) => u.id === 'usr_old').$frozenAt).toBe(NOW - 5000);
+            expect(users[0].$location_at).toBe(20);
+
+            expect(card.props('players').map((p) => p.userId)).toEqual(['usr_zed', 'usr_amy']);
+            expect(card.props('fallbackWorldName')).toBe('Remembered World');
+            expect(card.props('observeUsers')).toBe(true);
+        });
+
+        test('while the game runs nobody present is frozen', async () => {
+            snapshot.value = { ...snapshotFor(L1), gameRunning: true };
+            const wrapper = mountHost();
+            await flushPromises();
+            expect(wrapper.findComponent({ name: 'InstanceCard' }).props('users')[0].$frozenAt).toBe(0);
+        });
     });
 });

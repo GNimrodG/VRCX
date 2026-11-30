@@ -8,125 +8,48 @@
             {{ t('view.current_instance.empty') }}
         </div>
 
-        <!-- A recreation of the "current instance" card on a user's profile
-             (UserDialogInfoTab.vue), for the logged-in user and every player. -->
-        <div v-else class="rounded-xl bg-(--profile-card) p-3">
-            <div class="mb-2 flex items-center justify-between border-b border-muted-foreground/20 pb-1">
-                <span class="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide">
-                    {{ t('dialog.user.info.current_instance') }}
-                    <span
-                        v-if="!snapshot.gameRunning"
-                        class="rounded-full border border-muted-foreground/30 px-2 py-0.5 text-[10px] font-normal normal-case tracking-normal text-muted-foreground">
-                        {{ t('view.current_instance.last_known', { time: lastSeen }) }}
-                    </span>
+        <!-- The same card the profile shows (InstanceCard), for the logged-in user
+             and every player rather than only friends. -->
+        <InstanceCard
+            v-else
+            :location="cardLocation"
+            :instance="instance"
+            :friend-count="friendCount"
+            :users="users"
+            :current-user-id="currentUser.id"
+            :fallback-world-name="snapshot.worldName"
+            :players="barPlayers"
+            :on-refresh="refreshInstance"
+            observe-users
+            user-list-class="max-h-[60vh]"
+            @user-visible="loadUser">
+            <template #title-badge>
+                <span
+                    v-if="!snapshot.gameRunning"
+                    class="rounded-full border border-muted-foreground/30 px-2 py-0.5 text-[10px] font-normal normal-case tracking-normal text-muted-foreground">
+                    {{ t('view.current_instance.last_known', { time: lastSeen }) }}
                 </span>
-                <span v-if="isRealInstance(L.tag)">
-                    <InstanceActionBar
-                        class="mb-1"
-                        :location="L.tag"
-                        :shortname="L.shortName"
-                        :instance="instance"
-                        :refresh-tooltip="t('dialog.user.info.refresh_instance_info')"
-                        :on-refresh="refreshInstance" />
-                </span>
-            </div>
-            <div class="flex flex-col">
-                <div v-if="isRealInstance(L.tag)" class="flex items-start justify-between gap-1.5">
-                    <div class="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                        <span
-                            class="text-md block cursor-pointer truncate text-foreground"
-                            :title="worldName"
-                            @click="showWorldDialog(L.tag)"
-                            >{{ worldName }}</span
-                        >
-                        <div class="flex min-w-0 flex-wrap items-start gap-1.5">
-                            <LocationWorld
-                                class="inline-flex w-fit min-w-0 max-w-full border-muted-foreground/30 text-sm"
-                                :locationobject="L"
-                                :currentuserid="currentUser.id" />
-                            <InstanceInfo
-                                class="inline-flex max-w-full shrink-0 border-muted-foreground/30 text-sm"
-                                :location="L.tag"
-                                :instance="instance"
-                                :friendcount="friendCount"
-                                :players="barPlayers" />
-                        </div>
-                    </div>
-                    <img
-                        v-if="instance.world?.thumbnailImageUrl"
-                        :src="instance.world.thumbnailImageUrl"
-                        class="cursor-pointer"
-                        style="width: 80px; height: 60px; border-radius: var(--radius-xl)"
-                        loading="lazy"
-                        @click="showFullscreenImageDialog(instance.world?.imageUrl)" />
-                </div>
-                <div class="flex flex-wrap items-start" style="flex: 1; max-height: 60vh; overflow: auto">
-                    <div
-                        v-if="creatorId"
-                        class="box-border flex w-[167px] cursor-pointer items-center p-1.5 text-[13px] hover:rounded-[25px_5px_5px_25px]"
-                        @click="showUserDialog(creatorId)">
-                        <template v-if="creator">
-                            <div
-                                class="relative mr-2.5 inline-block size-9 flex-none"
-                                :class="userStatusClass(creator)">
-                                <Avatar class="size-9">
-                                    <AvatarImage :src="userImage(creator, true)" class="object-cover" />
-                                    <AvatarFallback>
-                                        <User class="size-4 text-muted-foreground" />
-                                    </AvatarFallback>
-                                </Avatar>
-                                <IconFrame :icon-frame="creator.iconFrame" />
-                            </div>
-                            <div class="flex-1 overflow-hidden">
-                                <span
-                                    class="block truncate font-medium leading-[18px]"
-                                    :style="{ color: creator.$userColour }"
-                                    v-text="creator.displayName || creatorId"></span>
-                                <span class="block truncate text-xs">{{ t('dialog.user.info.instance_creator') }}</span>
-                            </div>
-                        </template>
-                        <span v-else v-text="creatorId"></span>
-                    </div>
-                    <CurrentInstancePlayer
-                        v-for="player in rows"
-                        :key="player.userId"
-                        :player="player"
-                        :frozen-at="player.frozenAt"
-                        @visible="loadUser(player.userId)" />
-                </div>
-            </div>
-        </div>
+            </template>
+        </InstanceCard>
     </div>
 </template>
 
 <script setup>
     import { computed, onActivated, onDeactivated, ref, watch } from 'vue';
-    import { User } from 'lucide-vue-next';
-    import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
 
-    import { compareByDisplayName, isRealInstance, parseLocation, timeToText } from '../../shared/utils';
+    import { parseLocation, timeToText } from '../../shared/utils';
     import { instanceRequest, queryRequest } from '../../api';
-    import { showUserDialog } from '../../coordinators/userCoordinator';
-    import { showWorldDialog } from '../../coordinators/worldCoordinator';
-    import { useFriendStore, useGalleryStore, useLocationStore, useUserStore } from '../../stores';
+    import { useFriendStore, useUserStore } from '../../stores';
     import { orderPlayers, useCurrentInstanceStore } from '../../stores/currentInstance';
-    import { useUserDisplay } from '../../composables/useUserDisplay';
 
-    import IconFrame from '../../components/IconFrame.vue';
-    import InstanceActionBar from '../../components/InstanceActionBar.vue';
-    import InstanceInfo from '../../components/InstanceInfo.vue';
-    import LocationWorld from '../../components/LocationWorld.vue';
-    import CurrentInstancePlayer from './CurrentInstancePlayer.vue';
+    import InstanceCard from '../../components/InstanceCard.vue';
 
     const { t } = useI18n();
     const { snapshot } = storeToRefs(useCurrentInstanceStore());
-    const { userImage, userStatusClass } = useUserDisplay();
     const { cachedUsers, currentUser } = storeToRefs(useUserStore());
-    const { lastLocation } = storeToRefs(useLocationStore());
     const { friends } = storeToRefs(useFriendStore());
-    const { showFullscreenImageDialog } = useGalleryStore();
 
     const L = computed(() => parseLocation(snapshot.value?.location ?? ''));
 
@@ -195,18 +118,22 @@
     );
     watch(active, loadInstanceIfNeeded);
 
-    const worldName = computed(() => instance.value.world?.name || snapshot.value?.worldName || L.value.worldId);
-
     const lastSeen = computed(() =>
         snapshot.value?.updatedAt ? timeToText(Date.now() - snapshot.value.updatedAt) : ''
     );
 
-    // The card's creator tile: the instance owner when it's a person.
+    // The creator, as the profile works it out: the instance owner when it's a
+    // person (not a group).
     const creatorId = computed(() => {
         const ownerId = instance.value.ownerId;
         return L.value.userId || (ownerId && !ownerId.startsWith('grp_') ? ownerId : '');
     });
     const creator = computed(() => (creatorId.value ? (cachedUsers.value.get(creatorId.value) ?? null) : null));
+    const cardLocation = computed(() => ({
+        ...L.value,
+        userId: creatorId.value,
+        user: creator.value ?? undefined
+    }));
     watch(
         [creatorId, active],
         ([id, isActive]) => {
@@ -217,17 +144,22 @@
         { immediate: true }
     );
 
-    // Every player, not only friends. A player this client has never held is a
-    // bare object until it's resolved below.
-    const rows = computed(() => {
+    // Every player, not only friends, in the shape InstanceUserList takes: a
+    // user object with the join time as `$location_at`. A player this client has
+    // never held is a bare object until its profile loads (see `loadUser`).
+    // `$frozenAt` is when their time stopped: they left, or we did.
+    const users = computed(() => {
         const current = snapshot.value;
-        const list = (current?.players ?? []).map((player) => ({
-            ...player,
-            // When this player's time stopped: they left, or we did.
-            frozenAt: player.leftTime || (current.gameRunning ? 0 : current.updatedAt),
-            user: cachedUsers.value.get(player.userId) ?? { id: player.userId, displayName: player.displayName }
+        const rows = (current?.players ?? []).map((player) => ({
+            leftTime: player.leftTime,
+            user: {
+                ...(cachedUsers.value.get(player.userId) ?? { displayName: player.displayName }),
+                id: player.userId,
+                $location_at: player.joinTime,
+                $frozenAt: player.leftTime || (current.gameRunning ? 0 : current.updatedAt)
+            }
         }));
-        return orderPlayers(list);
+        return orderPlayers(rows).map((row) => row.user);
     });
 
     // The pill counts and lists who is in the instance, not who has left it.

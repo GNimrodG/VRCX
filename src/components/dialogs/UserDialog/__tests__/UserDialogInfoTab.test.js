@@ -236,11 +236,13 @@ describe('UserDialogInfoTab.vue', () => {
     });
 
     describe('dom rendering', () => {
-        test('renders imported InstanceInfo and InstanceActionBar components when conditions are met', () => {
+        // Fork: the card's layout (InstanceInfo, InstanceActionBar, ...) moved
+        // into InstanceCard.vue, which the Current Instance page renders too.
+        // Its own test covers what it renders.
+        test('renders the shared InstanceCard when conditions are met', () => {
             const wrapper = mountComponent();
 
-            expect(wrapper.find('instance-action-bar-stub').exists()).toBe(true);
-            expect(wrapper.find('instance-info-stub').exists()).toBe(true);
+            expect(wrapper.find('instance-card-stub').exists()).toBe(true);
         });
     });
 });

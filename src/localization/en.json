@@ -1562,8 +1562,6 @@
                 "instance_friends_tooltip": "Friends in this instance",
                 "instance_game_version": "Game Version:",
                 "instance_languages": "Languages:",
-                "instance_players": "Players:",
-                "instance_players_more": "+{count} more",
                 "instance_creation_language": "Set by instance creator",
                 "instance_description": "Description:",
                 "instance_category": "Category:",

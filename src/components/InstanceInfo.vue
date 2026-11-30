@@ -3,15 +3,6 @@
         <TooltipWrapper v-if="isValidInstance" side="top" :disabled="!hasInstanceDetails">
             <template #content>
                 <div class="flex flex-col flex-wrap gap-x-6 gap-y-2">
-                    <div v-if="instancePlayerNames.length" class="flex flex-col gap-1">
-                        <span>{{ t('dialog.user.info.instance_players') }}</span>
-                        <span class="max-w-80 whitespace-pre-wrap break-words">{{
-                            instancePlayerNames.join(', ')
-                        }}</span>
-                        <span v-if="instancePlayersHidden" class="text-muted-foreground">{{
-                            t('dialog.user.info.instance_players_more', { count: instancePlayersHidden })
-                        }}</span>
-                    </div>
                     <div v-if="instanceDescription" class="flex flex-col gap-1">
                         <span>{{ t('dialog.user.info.instance_description') }}</span>
                         <span class="max-w-80 whitespace-pre-wrap break-words">{{ instanceDescription }}</span>
@@ -307,12 +298,11 @@
         return description;
     });
 
-    // Fork addition: the pill lists who is in the instance and counts them.
+    // Fork addition: the pill counts who is in the instance.
     // The Current Instance view passes `players` itself (it also shows the
     // last known instance after the game closed). Everywhere else this is the
     // logged-in user's *current* instance, read from the synced snapshot so a
-    // web client, which has no live player list, still gets a count and names.
-    const MAX_TOOLTIP_PLAYERS = 40;
+    // web client, which has no live player list, still gets a count.
     const knownPlayers = computed(() => {
         if (props.players) {
             return props.players;
@@ -333,18 +323,10 @@
         }
         return knownPlayers.value ? knownPlayers.value.length : null;
     });
-    const instancePlayers = computed(() =>
-        (knownPlayers.value ?? [])
-            .map((p) => userStore.cachedUsers.get(p.userId)?.displayName || p.displayName || p.userId)
-            .sort((a, b) => a.localeCompare(b))
-    );
-    const instancePlayerNames = computed(() => instancePlayers.value.slice(0, MAX_TOOLTIP_PLAYERS));
-    const instancePlayersHidden = computed(() => Math.max(0, instancePlayers.value.length - MAX_TOOLTIP_PLAYERS));
 
     const hasInstanceDetails = computed(() => {
         const platforms = instanceData.value.platforms;
         return Boolean(
-            instancePlayerNames.value.length ||
             instanceDescription.value ||
             platforms?.standalonewindows ||
             platforms?.android ||

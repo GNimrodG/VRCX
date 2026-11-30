@@ -1,77 +1,16 @@
 <template>
     <template v-if="isFriendOnline(userDialog.friend) || currentUser.id === userDialog.id">
         <div class="flex flex-col gap-2.5 mb-2.5">
-            <div class="rounded-xl bg-(--profile-card) p-3">
-                <div class="flex items-center justify-between mb-2 pb-1 border-b border-muted-foreground/20">
-                    <span
-                        class="text-[10px] font-bold uppercase tracking-wide"
-                        :style="{ color: userDialog.theme.subtextColor }">
-                        {{ t('dialog.user.info.current_instance') }}
-                    </span>
-                    <span v-if="isRealInstance(userDialog.$location.tag)" class="flex items-center gap-2">
-                        <InstanceInfo
-                            class="flex-row-reverse text-sm"
-                            :location="userDialog.$location.tag"
-                            :instance="userDialog.instance.ref"
-                            :friendcount="userDialog.instance.friendCount" />
-                        <InstanceActionBar
-                            :buttonStyle="{ color: userDialog.theme.iconColor }"
-                            :location="userDialog.$location.tag"
-                            :shortname="userDialog.$location.shortName"
-                            :instance="userDialog.instance.ref"
-                            :refresh-tooltip="t('dialog.user.info.refresh_instance_info')"
-                            :on-refresh="() => refreshInstancePlayerCount(userDialog.$location.tag)" />
-                    </span>
-                </div>
-                <div v-if="userDialog.$location.isOffline">
-                    <span class="text-sm text-muted-foreground">{{ t('location.offline') }}</span>
-                </div>
-                <div v-if="userDialog.$location.isPrivate">
-                    <span class="text-sm text-muted-foreground">{{ t('location.private') }}</span>
-                </div>
-                <div class="flex flex-col">
-                    <div
-                        v-if="isRealInstance(userDialog.$location.tag)"
-                        class="flex items-start gap-1.5 justify-between">
-                        <div class="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
-                            <span
-                                class="text-md text-foreground cursor-pointer block truncate"
-                                @click="showWorldDialog(userDialog.$location.tag)"
-                                :title="userDialog.instance?.ref?.world?.name || userDialog.$location.worldId"
-                                >{{ userDialog.instance?.ref?.world?.name || userDialog.$location.worldId }}</span
-                            >
-                            <div class="flex min-w-0 items-center gap-2">
-                                <InstanceCategory
-                                    :location="userDialog.$location.tag"
-                                    :instance="userDialog.instance.ref" />
-                                <InstanceName
-                                    class="text-sm"
-                                    :location-object="userDialog.$location"
-                                    :display-name="userDialog.instance.ref.displayName"
-                                    :current-user-id="currentUser.id" />
-                                <InstanceCreator
-                                    v-if="userDialog.$location.userId"
-                                    :user-id="userDialog.$location.userId"
-                                    :user="userDialog.$location.user" />
-                                <InstanceGroup
-                                    v-else-if="userDialog.$location.groupId"
-                                    :group-id="userDialog.$location.groupId" />
-                            </div>
-                        </div>
-                        <img
-                            v-if="!userDialog.loading"
-                            :src="userDialog.instance?.ref?.world?.thumbnailImageUrl"
-                            class="cursor-pointer"
-                            style="width: 80px; height: 60px; border-radius: var(--radius-xl)"
-                            @click="showFullscreenImageDialog(userDialog.instance?.ref?.world?.imageUrl)"
-                            loading="lazy" />
-                    </div>
-                    <InstanceUserList
-                        class="mt-1.5 max-h-37.5 overflow-auto"
-                        :users="userDialog.users"
-                        :creator-id="userDialog.$location.userId" />
-                </div>
-            </div>
+            <InstanceCard
+                :location="userDialog.$location"
+                :instance="userDialog.instance.ref"
+                :friend-count="userDialog.instance.friendCount"
+                :loading="userDialog.loading"
+                :users="userDialog.users"
+                :current-user-id="currentUser.id"
+                :subtext-color="userDialog.theme.subtextColor"
+                :icon-color="userDialog.theme.iconColor"
+                :on-refresh="() => refreshInstancePlayerCount(userDialog.$location.tag)" />
         </div>
     </template>
 
@@ -414,7 +353,6 @@
         formatDateFilter,
         getFaviconUrl,
         isFriendOnline,
-        isRealInstance,
         openExternalLink,
         replaceBioSymbols,
         timeToText,
@@ -433,13 +371,7 @@
     import { showWorldDialog } from '../../../coordinators/worldCoordinator';
     import { queryRequest, userRequest } from '../../../api';
 
-    import InstanceActionBar from '../../InstanceActionBar.vue';
-    import InstanceCreator from '../../InstanceCreator.vue';
-    import InstanceGroup from '../../InstanceGroup.vue';
-    import InstanceCategory from '../../InstanceCategory.vue';
-    import InstanceInfo from '../../InstanceInfo.vue';
-    import InstanceName from '../../InstanceName.vue';
-    import InstanceUserList from '../../InstanceUserList.vue';
+    import InstanceCard from '../../InstanceCard.vue';
 
     import EditNoteAndMemoDialog from './EditNoteAndMemoDialog.vue';
 

@@ -55,7 +55,7 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
 
 ### UI and behaviour changes
 
-- **Current Instance view** (Tools, optionally added to the sidebar): everyone in your current instance, shown on any connected device. People who leave stay listed, faded, after everyone still there, with the time they spent in the instance. After the game closes it keeps showing the last instance you were in, with every timer frozen. The "players / capacity" pill's tooltip lists the players too.
+- **Current Instance view** (Tools, optionally added to the sidebar): everyone in your current instance, shown on any connected device. People who leave stay listed, faded, after everyone still there, with the time they spent in the instance. After the game closes it keeps showing the last instance you were in, with every timer frozen.
 - Headless server status indicator in the status bar.
 - Option to show a friend's status instead of "Private" in the sidebar.
 - DeepL as a third bio translation provider.
