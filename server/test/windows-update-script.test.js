@@ -58,7 +58,7 @@ describe('buildWindowsUpdateScript (text)', () => {
 
     it('applies the default timings, and lets tests shorten them', () => {
         expect(script).toContain(`For i = 1 To ${DEFAULT_TIMINGS.oldExitPolls}`);
-        expect(script).toContain(`WScript.Sleep ${DEFAULT_TIMINGS.relaunchWaitMs}`);
+        expect(script).toContain(`For i = 1 To ${Math.ceil(DEFAULT_TIMINGS.relaunchWaitMs / 500)}`);
         const fast = buildWindowsUpdateScript({ ...baseOptions, timings: { pollMs: 50, relaunchAttempts: 2 } });
         expect(fast).toContain('WScript.Sleep 50');
         expect(fast).toContain('For attempt = 1 To 2');
@@ -98,6 +98,7 @@ const FAST = {
     killWaitMs: 300,
     oldExitPolls: 10,
     installerPolls: 25,
+    settleMs: 0,
     relaunchWaitMs: 1500,
     stableWaitMs: 300,
     relaunchAttempts: 3

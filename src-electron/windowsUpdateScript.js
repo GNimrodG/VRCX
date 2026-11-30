@@ -14,7 +14,10 @@ const DEFAULT_TIMINGS = Object.freeze({
     killWaitMs: 2000,
     // Wait for update.exe / Uninstall* to be really gone after the installer returns.
     installerPolls: 120,
-    // After starting the app, wait this long before checking it is running; up to `relaunchAttempts` times.
+    // Pause after the installer is gone, before the first launch: the freshly written exe is still being scanned
+    // and its first launches were seen to die silently (2026-11-30: attempts 1 and 2 left no trace, 3 worked).
+    settleMs: 5000,
+    // After starting the app, poll this long for its main process to appear; up to `relaunchAttempts` times.
     relaunchWaitMs: 15000,
     // A running app must still be running this long after we saw it, or it counts as having died.
     stableWaitMs: 8000,
@@ -61,6 +64,14 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         `Function AppRunning()`,
         `  AppRunning = Running("Name = '${wql(exeName)}' And Not CommandLine LIKE '%--type=%'")`,
         'End Function',
+        'Sub Describe()',
+        '  Dim p, d',
+        '  d = ""',
+        `  For Each p In wmi.ExecQuery("SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process WHERE Name = '${wql(exeName)}'")`,
+        '    d = d & p.ProcessId & "<-" & p.ParentProcessId & " " & Left(p.CommandLine & "", 70) & "; "',
+        '  Next',
+        `  Log "processes named ${exeName.replace(/"/g, '')}: " & d`,
+        'End Sub',
         'Function Running(clause)',
         '  Running = (wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE " & clause).Count > 0)',
         'End Function',
@@ -103,6 +114,7 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         'Log "removed update.exe"',
         // The installer's own "run after finish" may already have started the app, so only
         // launch it when nothing is running; then check again, up to `relaunchAttempts` times.
+        `WScript.Sleep ${t.settleMs}`,
         `For attempt = 1 To ${t.relaunchAttempts}`,
         '  If AppRunning() Then',
         // Seen running once is not enough: an instance that bounces off the single-instance lock or dies in
@@ -115,8 +127,16 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         '    Log "app exited again shortly after starting"',
         '  End If',
         '  Log "relaunch attempt " & attempt',
+        '  On Error Resume Next',
         `  sh.Run ${q(q(execPath))}, 1, False`,
-        `  WScript.Sleep ${t.relaunchWaitMs}`,
+        '  If Err.Number <> 0 Then Log "launch failed: " & Err.Description',
+        '  On Error GoTo 0',
+        // Poll instead of one fixed wait, so a slow start is noticed as soon as the main process exists.
+        `  For i = 1 To ${Math.max(1, Math.ceil(t.relaunchWaitMs / 500))}`,
+        '    WScript.Sleep 500',
+        '    If AppRunning() Then Exit For',
+        '  Next',
+        '  If Not AppRunning() Then Describe',
         'Next'
     ];
     return lines.join('\r\n');
