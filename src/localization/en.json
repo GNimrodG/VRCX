@@ -754,8 +754,15 @@
                 "purchase_history": "Purchase History",
                 "purchase_history_description": "View items you have purchased from the VRChat store and marketplace",
                 "info_push": "Info Push",
-                "info_push_description": "Browse VRChat info push announcements and content"
+                "info_push_description": "Browse VRChat info push announcements and content",
+                "current_instance": "Current Instance",
+                "current_instance_description": "See everyone in your current instance, or the last one you were in"
             }
+        },
+        "current_instance": {
+            "header": "Current Instance",
+            "empty": "No instance recorded yet. It appears here once you join one in game.",
+            "last_known": "Not in game · last seen {time} ago"
         },
         "profile": {
             "profile": {
@@ -1532,6 +1539,8 @@
                 "instance_friends_tooltip": "Friends in this instance",
                 "instance_game_version": "Game Version:",
                 "instance_languages": "Languages:",
+                "instance_players": "Players:",
+                "instance_players_more": "+{count} more",
                 "instance_creation_language": "Set by instance creator",
                 "instance_description": "Description:",
                 "instance_category": "Category:",

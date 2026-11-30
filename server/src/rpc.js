@@ -36,6 +36,7 @@
  */
 import { createApiKey, listApiKeys, revokeApiKey, SCOPES } from './api-keys.js';
 import { getUpdateInfo } from './update-release.js';
+import { getStoredUser } from './user-cache.js';
 
 /** @type {Record<string, (handle: import('./db.js').DatabaseHandle, options: { apiEnabled?: boolean }) => any>} */
 const targets = {
@@ -43,6 +44,9 @@ const targets = {
     config: (handle) => handle.configRepository,
     webapi: () => globalThis.WebApi,
     update: () => ({ getUpdateInfo }),
+    // Persistent user cache (`user-cache.js`): lets a client ask "does the
+    // server already know this user?" before spending a VRChat API call.
+    usercache: () => ({ get: getStoredUser }),
     // Key management for clients that already hold a session over this
     // channel (the desktop app's in-app dialog), the RPC twin of the
     // session-authenticated /api/keys routes. Absent unless the API is

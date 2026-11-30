@@ -1,10 +1,26 @@
 /**
- * `public_user_cache`: a persistent copy of the user fields the public API
- * exposes, filled on demand for the single-user endpoint.
+ * `public_user_cache`: a persistent copy of every user object VRChat has shown
+ * this server, so a user the app has seen once never needs fetching again.
  *
  * Upstream keeps users in memory only (`cachedUsers`), so anyone not seen
- * since the last restart is unknown to `GET /api/v1/users/{id}`. For that one
- * non-bulk route the server looks the user up in this order:
+ * since the last restart is unknown until the API is asked again. This table
+ * is the server-side memory behind that:
+ *
+ *  - **Writes** happen at the one choke point every VRChat response passes
+ *    through, the WebApi shim ({@link recordFromResponse}): `GET users/{id}`,
+ *    the friends list pages and user searches. That covers fetches made by the
+ *    server's own stores and by clients proxying through `/api/rpc`, mass calls
+ *    included, without touching a single upstream call site.
+ *  - **Reads** go through {@link resolveUser} (public API) and
+ *    {@link getStoredUser} (the `usercache` RPC target the clients use).
+ *
+ * The stored object is the full user JSON as VRChat returned it. Nothing
+ * private lives in it: `users/{id}` and friend-list entries are what any
+ * friend's client sees, and `auth/user` (the account itself) is never stored.
+ * Narrowing what leaves the server is the *endpoint's* job (`publicUser()` in
+ * `public-api-routes.js`), not this table's.
+ *
+ * `resolveUser` order for the single-user public route:
  *
  *  1. the in-memory store cache (always fresh enough, kept current by the pipeline);
  *  2. this table, if the row is younger than {@link FRESH_MS};
@@ -12,12 +28,13 @@
  *  4. a stale row from this table if VRChat can't be reached or errors;
  *  5. otherwise `null` (the route answers 404).
  *
- * Bulk routes never reach VRChat. Protection for the account's rate limit:
- * concurrent lookups of one id share a single request, and a failed lookup
- * is remembered for {@link NEGATIVE_MS} so repeats don't hammer VRChat.
+ * Protection for the account's rate limit: concurrent lookups of one id share
+ * a single request, and a failed lookup is remembered for {@link NEGATIVE_MS}.
  *
  * Server-owned and additive, like `discord_ids`: created here, not in
- * upstream's `database/index.js`, and ignored by the desktop app.
+ * upstream's `database/index.js`, and ignored by the desktop app. Rows written
+ * by earlier versions held only a whitelist of public fields; they are still
+ * valid (merged over on the next write).
  */
 import sqliteService from '../../src/services/sqlite.js';
 import { log } from './log.js';
@@ -25,20 +42,11 @@ import { log } from './log.js';
 export const FRESH_MS = 24 * 60 * 60 * 1000;
 export const NEGATIVE_MS = 5 * 60 * 1000;
 
-// Only what `publicUser()` reads; nothing private is stored.
-const FIELDS = [
-    'id',
-    'displayName',
-    'profilePicOverride',
-    'profilePicOverrideThumbnail',
-    'currentAvatarImageUrl',
-    'currentAvatarThumbnailImageUrl',
-    'userIcon',
-    'imageUrl',
-    'iconUrl',
-    'thumbnailUrl',
-    'discordId'
-];
+const USER_ID_RE = /^usr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Where the app may read a stored user instead of asking VRChat (hours, not
+// the public route's 24h: a stored user is a good-enough answer for rendering
+// a name/avatar, and dialogs/explicit refreshes still go to the API).
+const DEFAULT_STORED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS public_user_cache (
     user_id TEXT PRIMARY KEY,
@@ -55,6 +63,12 @@ let ready = null;
 const inFlight = new Map();
 /** @type {Map<string, number>} */
 const failedAt = new Map();
+
+/** @returns {number} milliseconds a stored user may be served in place of an API call */
+export function storedTtlMs() {
+    const configured = Number(process.env.VRCX_USER_CACHE_TTL);
+    return Number.isFinite(configured) && configured > 0 ? configured * 1000 : DEFAULT_STORED_TTL_MS;
+}
 
 /** @returns {Promise<boolean>} whether the table is usable */
 function ensureTable() {
@@ -92,28 +106,101 @@ async function readRow(userId) {
 }
 
 /**
- * @param {any} user
+ * Persist users, merging over what is stored: a friends-list entry is a
+ * subset of `users/{id}`, and must not erase fields only the full fetch has.
+ *
+ * @param {any[]} users
  * @returns {Promise<void>}
  */
-async function writeRow(user) {
-    if (!(await ensureTable())) {
+export async function writeUsers(users) {
+    const valid = users.filter((user) => user && typeof user.id === 'string' && USER_ID_RE.test(user.id));
+    if (valid.length === 0 || !(await ensureTable())) {
         return;
     }
-    const picked = {};
-    for (const field of FIELDS) {
-        if (user[field] !== undefined && user[field] !== null) {
-            picked[field] = user[field];
+    const now = new Date().toISOString();
+    for (const user of valid) {
+        try {
+            const previous = await readRow(user.id);
+            await sqliteService.executeNonQuery(UPSERT, {
+                '@user_id': user.id,
+                '@data': JSON.stringify(previous ? { ...previous.user, ...user } : user),
+                '@now': now
+            });
+        } catch (err) {
+            log.warn(`public_user_cache: failed to persist ${user.id}: ${err.message}`);
         }
     }
-    try {
-        await sqliteService.executeNonQuery(UPSERT, {
-            '@user_id': user.id,
-            '@data': JSON.stringify(picked),
-            '@now': new Date().toISOString()
-        });
-    } catch (err) {
-        log.warn(`public_user_cache: failed to persist ${user.id}: ${err.message}`);
+}
+
+/** @param {any} user */
+export const writeUser = (user) => writeUsers([user]);
+
+/**
+ * Whether an API request/response pair carries users worth storing, and the
+ * users in it. Only successful GETs of user-shaped endpoints qualify.
+ *
+ * @param {{ url?: unknown; method?: unknown }} options
+ * @param {number} status
+ * @param {string} body
+ * @returns {any[]}
+ */
+export function extractUsers(options, status, body) {
+    if (status !== 200 || String(options?.method ?? 'GET').toUpperCase() !== 'GET') {
+        return [];
     }
+    let pathname;
+    try {
+        pathname = new URL(String(options.url)).pathname;
+    } catch {
+        return [];
+    }
+    const path = pathname.replace(/^\/api\/1/, '');
+    const single = /^\/users\/(usr_[^/]+)$/.exec(path);
+    if (!single && path !== '/auth/user/friends' && path !== '/users') {
+        return [];
+    }
+    let json;
+    try {
+        json = JSON.parse(body);
+    } catch {
+        return [];
+    }
+    if (single) {
+        return json?.id === single[1] ? [json] : [];
+    }
+    return Array.isArray(json) ? json : [];
+}
+
+/**
+ * Called by the WebApi shim with every response. Fire-and-forget, never
+ * affects the response.
+ *
+ * @param {Record<string, any>} options
+ * @param {{ Item1: number; Item2: string }} result
+ */
+export function recordFromResponse(options, result) {
+    try {
+        const users = extractUsers(options, result.Item1, result.Item2);
+        if (users.length > 0) {
+            writeUsers(users).catch(() => {});
+        }
+    } catch {
+        // a side channel must never break a request
+    }
+}
+
+/**
+ * A stored user for the clients' "do I need to ask VRChat?" check.
+ *
+ * @param {string} userId
+ * @returns {Promise<{ user: any; fetchedAt: number } | null>} null if unknown or older than {@link storedTtlMs}
+ */
+export async function getStoredUser(userId) {
+    if (typeof userId !== 'string' || !USER_ID_RE.test(userId)) {
+        return null;
+    }
+    const row = await readRow(userId);
+    return row && Date.now() - row.fetchedAt < storedTtlMs() ? row : null;
 }
 
 /**
@@ -140,7 +227,7 @@ export async function resolveUser(userId, { getCachedUser, fetchUser }) {
                 const user = await fetchUser(userId);
                 if (user?.id === userId) {
                     failedAt.delete(userId);
-                    await writeRow(user);
+                    await writeUser(user);
                     return user;
                 }
             } catch (err) {

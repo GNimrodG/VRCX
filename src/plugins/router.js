@@ -17,6 +17,7 @@ import MainLayout from '../views/Layout/MainLayout.vue';
 import Moderation from './../views/Moderation/Moderation.vue';
 import MyAvatars from './../views/MyAvatars/MyAvatars.vue';
 import Notification from './../views/Notifications/Notification.vue';
+import CurrentInstance from './../views/CurrentInstance/CurrentInstance.vue';
 import PlayerList from './../views/PlayerList/PlayerList.vue';
 import ScreenshotMetadata from './../views/Tools/ScreenshotMetadata.vue';
 import Search from './../views/Search/Search.vue';
@@ -125,6 +126,12 @@ const routes = [
                 name: 'screenshot-metadata',
                 component: ScreenshotMetadata,
                 meta: { navKeys: ['tool-screenshot-metadata', 'tools'] }
+            },
+            {
+                path: 'tools/current-instance',
+                name: 'current-instance',
+                component: CurrentInstance,
+                meta: { navKeys: ['tool-current-instance', 'tools'] }
             },
             {
                 path: 'tools/vrchat-store',

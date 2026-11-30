@@ -34,6 +34,7 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
   - Endpoints for your profile, time spent together (single and batch), user lookups, your friends list, notes and Discord ids, with an OpenAPI spec at `/api/v1/openapi.json`.
   - Strictly read-only. Keys can't reach the web client, the RPC channel or key management, and the API can optionally run on its own separate port so none of that is exposed.
   - Key management page, embedded in the web and desktop status bar. See [`docs/external-api.md`](./docs/external-api.md).
+- **Persistent user cache.** Every user VRChat returns to the server (single lookups, friends list, searches) is stored, and the app reads it back instead of asking VRChat again for anyone it has already seen. Set `VRCX_USER_CACHE_TTL` (seconds, default 7 days) to change how long a stored user is trusted.
 - **Server CLI** for logging in, inspecting and querying the database, running migrations and maintenance tasks, and starting the server. See [Commands in `server/README.md`](./server/README.md#commands).
 - **Seen-avatars index** (`seen_avatars`), shown on a user's Avatars tab ahead of the external avatar database.
 - **avtrDB lookups** done server-side with a compliant User-Agent (`AVTRDB_CONTACT`), with readable errors when the provider blocks a request.
@@ -54,6 +55,7 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
 
 ### UI and behaviour changes
 
+- **Current Instance view** (Tools, optionally added to the sidebar): everyone in your current instance, shown on any connected device. After the game closes it keeps showing the last instance you were in. The "players / capacity" pill's tooltip lists the players too.
 - Headless server status indicator in the status bar.
 - Option to show a friend's status instead of "Private" in the sidebar.
 - DeepL as a third bio translation provider.

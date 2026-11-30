@@ -82,6 +82,8 @@ export async function initInteropApi(isVrOverlay = false) {
             const { vrcxStorageTarget } = await import('../../client-web/shims/vrcx-storage.js');
             const { logWatcherTarget } = await import('../../client-web/shims/log-watcher.js');
             const { assetBundleManagerTarget } = await import('../../client-web/shims/asset-bundle-manager.js');
+            const { userCacheTarget } = await import('../../client-web/shims/user-cache-target.js');
+            window.UserCache = userCacheTarget;
             window.WebApi = webApiTarget;
             window.AppApi = appApiTarget;
             window.VRCXStorage = vrcxStorageTarget;
@@ -120,6 +122,8 @@ export async function initInteropApi(isVrOverlay = false) {
             const { installPipelineRelay } = await import('../../client-desktop/shims/pipeline-relay.js');
             const { updateService } = await import('../../client-desktop/shims/update-service.js');
             installPipelineRelay();
+            const { userCacheTarget } = await import('../../client-desktop/shims/user-cache-target.js');
+            window.UserCache = userCacheTarget;
             window.AppApi = InteropApi.AppApiElectron;
             window.WebApi = webApiTarget;
             window.VRCXStorage = InteropApi.VRCXStorage;

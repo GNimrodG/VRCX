@@ -124,7 +124,8 @@ game-log forwarding. Instance ids are deliberately not exposed.
 server's in-memory user cache; VRChat is never queried. The list form takes up
 to 50 ids and returns `{ users: { <id>: {…} }, missing: [ids not cached] }`; the
 single form resolves a user in this order: in-memory cache, then the persistent `public_user_cache` table (server-owned,
-like `discord_ids`; only the public fields are stored; rows under 24 h old are used as is), then a live VRChat
+like `discord_ids`; it holds the full user objects the server has seen, written from every VRChat response, but the
+API only ever returns the four fields above; rows under 24 h old are used as is), then a live VRChat
 `users/{id}` fetch which is stored in that table (needs a logged-in server; concurrent requests share one fetch and a
 failure is not retried for 5 minutes). A stale row is served if VRChat fails. `404` if none has the user.
 

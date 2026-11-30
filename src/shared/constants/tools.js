@@ -227,6 +227,16 @@ const toolDefinitions = [
         action: { type: 'dialog', dialogKey: 'export-avatars-list' }
     },
     {
+        key: 'current-instance',
+        category: 'other',
+        iconKey: 'users',
+        navIcon: 'ri-map-pin-user-line',
+        titleKey: 'view.tools.other.current_instance',
+        descriptionKey: 'view.tools.other.current_instance_description',
+        navEligible: true,
+        action: { type: 'route', routeName: 'current-instance' }
+    },
+    {
         key: 'vrchat-store',
         category: 'marketplace',
         iconKey: 'store',

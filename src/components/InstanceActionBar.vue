@@ -142,6 +142,15 @@
             <TooltipWrapper v-if="instanceInfoState.isValidInstance" side="top" :disabled="!hasInstanceDetails">
                 <template #content>
                     <div class="flex flex-col flex-wrap gap-x-6 gap-y-2">
+                        <div v-if="instancePlayerNames.length" class="flex flex-col gap-1">
+                            <span>{{ t('dialog.user.info.instance_players') }}</span>
+                            <span class="max-w-80 whitespace-pre-wrap break-words">{{
+                                instancePlayerNames.join(', ')
+                            }}</span>
+                            <span v-if="instancePlayersHidden" class="text-muted-foreground">{{
+                                t('dialog.user.info.instance_players_more', { count: instancePlayersHidden })
+                            }}</span>
+                        </div>
                         <div v-if="instanceDescription" class="flex flex-col gap-1">
                             <span>{{ t('dialog.user.info.instance_description') }}</span>
                             <span class="max-w-80 whitespace-pre-wrap break-words">{{ instanceDescription }}</span>
@@ -371,6 +380,7 @@
         useModalStore,
         useUserStore
     } from '../stores';
+    import { useCurrentInstanceStore } from '../stores/currentInstance';
     import {
         formatSeconds,
         hasGroupPermission,
@@ -391,6 +401,7 @@
     const { t } = useI18n();
 
     const locationStore = useLocationStore();
+    const { snapshot: currentInstanceSnapshot } = storeToRefs(useCurrentInstanceStore());
     const userStore = useUserStore();
     const groupStore = useGroupStore();
     const instanceStore = useInstanceStore();
@@ -600,9 +611,26 @@
         return description;
     });
 
+    // Fork addition: the pill's tooltip lists who is in the instance when it is
+    // the logged-in user's current (or last known) one. The snapshot is the
+    // same data the Current Instance view shows, and is synced to web clients.
+    const MAX_TOOLTIP_PLAYERS = 40;
+    const instancePlayers = computed(() => {
+        const current = currentInstanceSnapshot.value;
+        if (!current || current.location !== resolvedInstanceLocation.value) {
+            return [];
+        }
+        return current.players
+            .map((p) => userStore.cachedUsers.get(p.userId)?.displayName || p.displayName || p.userId)
+            .sort((a, b) => a.localeCompare(b));
+    });
+    const instancePlayerNames = computed(() => instancePlayers.value.slice(0, MAX_TOOLTIP_PLAYERS));
+    const instancePlayersHidden = computed(() => Math.max(0, instancePlayers.value.length - MAX_TOOLTIP_PLAYERS));
+
     const hasInstanceDetails = computed(() => {
         const instance = props.instance;
         return Boolean(
+            instancePlayerNames.value.length ||
             instanceDescription.value ||
             instance?.platforms?.standalonewindows ||
             instance?.platforms?.android ||

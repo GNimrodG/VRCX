@@ -9,6 +9,7 @@ import inventoryRequest from './inventory';
 import marketplaceRequest from './marketplace';
 import miscRequest from './misc';
 import userRequest from './user';
+import { getUserPreferCache } from './userCache';
 
 import worldRequest from './world';
 
@@ -16,7 +17,7 @@ const registry = Object.freeze({
     user: {
         key: (params) => queryKeys.user(params.userId),
         policy: entityQueryPolicies.user,
-        queryFn: (params) => userRequest.getUser(params)
+        queryFn: (params) => getUserPreferCache(params)
     },
     'user.dialog': {
         key: (params) => queryKeys.user(params.userId),

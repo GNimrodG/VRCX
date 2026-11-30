@@ -83,6 +83,13 @@ vi.mock('../../stores', () => ({
     })
 }));
 
+// Fork addition: the pill tooltip's player list. `{ value: null }` survives the
+// storeToRefs mock above (it unwraps `.value`, falling back to the object when
+// that is null), so the component still reads `snapshot.value` as a ref.
+vi.mock('../../stores/currentInstance', () => ({
+    useCurrentInstanceStore: () => ({ snapshot: { value: null } })
+}));
+
 vi.mock('../../composables/useInviteChecks', () => ({
     useInviteChecks: () => ({
         checkCanInviteSelf: (...args) => mocks.checkCanInviteSelf(...args)

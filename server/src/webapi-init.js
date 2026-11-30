@@ -13,6 +13,7 @@
  */
 import { CookieStore } from './cookies.js';
 import { installWebApiGlobal, WebApiShim } from './shims/webapi.js';
+import { getStoredUser } from './user-cache.js';
 
 /**
  * @param {import('./db.js').DatabaseHandle} handle
@@ -22,5 +23,8 @@ import { installWebApiGlobal, WebApiShim } from './shims/webapi.js';
 export function installWebApi(handle, { userAgent }) {
     const cookies = new CookieStore().attach(handle.sqlite).load();
     const webApi = installWebApiGlobal(new WebApiShim({ cookies, userAgent }));
+    // The same lookup clients reach through the `usercache` RPC target, for
+    // the server's own copy of `src/api/queryRequest.ts`.
+    globalThis.UserCache = { get: getStoredUser };
     return { webApi, cookies };
 }

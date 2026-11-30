@@ -18,6 +18,7 @@
  * JSON.stringify(error)`, and an Error stringifies to `{}`.
  */
 import { recordFromResponseBody } from '../discord-ids.js';
+import { recordFromResponse } from '../user-cache.js';
 import { log } from '../log.js';
 
 /** Matches Dotnet/WebApi.cs:86. */
@@ -106,7 +107,7 @@ export class WebApiShim {
                     Item2: `${upload} is not supported by the headless server yet`
                 };
             }
-            return await this.#send(options);
+            return this.#observe(options, await this.#send(options));
         } catch (err) {
             // Mirrors the catch-all at Dotnet/WebApi.cs:499.
             return { Item1: -1, Item2: describeFetchError(err) };
@@ -284,6 +285,19 @@ export class WebApiShim {
         // `discord_ids` table). Fire-and-forget; never affects the response.
         recordFromResponseBody(text);
         return { Item1: response.status, Item2: text };
+    }
+
+    /**
+     * Side channel for the persistent user cache (`user-cache.js`), run on the
+     * final result of every `Execute`. Kept out of `#readBody` because it needs
+     * the request (to tell `users/{id}` from any other JSON).
+     *
+     * @param {Record<string, any>} options
+     * @param {{ Item1: number, Item2: string }} result
+     */
+    #observe(options, result) {
+        recordFromResponse(options, result);
+        return result;
     }
 }
 

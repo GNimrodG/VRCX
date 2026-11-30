@@ -9,8 +9,14 @@
  */
 import { defineStore } from 'pinia';
 
+import { installCurrentInstanceSync } from './current-instance-sync.js';
+
 export const useUpdateLoopStore = defineStore('UpdateLoop', () => {
-    function updateLoop() {}
+    function updateLoop() {
+        // Fork addition: this is the boot-time hook every client already has,
+        // so the Current Instance snapshot starts syncing here.
+        installCurrentInstanceSync();
+    }
     function setIpcTimeout() {}
     function setNextCurrentUserRefresh() {}
     function setNextDiscordUpdate() {}
