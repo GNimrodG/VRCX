@@ -99,6 +99,7 @@ const FAST = {
     oldExitPolls: 10,
     installerPolls: 25,
     relaunchWaitMs: 1500,
+    stableWaitMs: 300,
     relaunchAttempts: 3
 };
 
@@ -318,6 +319,17 @@ describe.skipIf(!canRunReal)('apply-update.vbs against dummy executables (Window
             'relaunch attempt 3'
         ]);
         expect(runs(c.app)).toBe(3);
+    });
+
+    it('does not use taskkill /T, which would kill the script itself (it is in the old app tree)', () => {
+        const script = buildWindowsUpdateScript(baseOptions);
+        expect(script).toContain('taskkill /F /PID');
+        expect(script).not.toContain('/T /PID');
+    });
+
+    it('counts only the main process as the app, not Electron --type= helpers', () => {
+        const script = buildWindowsUpdateScript(baseOptions);
+        expect(script).toContain("Not CommandLine LIKE '%--type=%'");
     });
 
     it('proceeds when the installer removed update.exe itself', async () => {

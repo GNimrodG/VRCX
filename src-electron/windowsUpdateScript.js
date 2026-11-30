@@ -16,6 +16,8 @@ const DEFAULT_TIMINGS = Object.freeze({
     installerPolls: 120,
     // After starting the app, wait this long before checking it is running; up to `relaunchAttempts` times.
     relaunchWaitMs: 15000,
+    // A running app must still be running this long after we saw it, or it counts as having died.
+    stableWaitMs: 8000,
     relaunchAttempts: 3
 });
 
@@ -54,6 +56,11 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         '  f.WriteLine "[" & Now & "] " & text',
         '  f.Close',
         'End Sub',
+        // The app's main process only: Electron's GPU/renderer/utility helpers share the image name but carry
+        // `--type=`. A lingering helper of the old app made "app is running" true with no app window (2026-11-30).
+        `Function AppRunning()`,
+        `  AppRunning = Running("Name = '${wql(exeName)}' And Not CommandLine LIKE '%--type=%'")`,
+        'End Function',
         'Function Running(clause)',
         '  Running = (wmi.ExecQuery("SELECT ProcessId FROM Win32_Process WHERE " & clause).Count > 0)',
         'End Function',
@@ -66,7 +73,9 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         'Next',
         `If ${oldRunning} Then`,
         `  Log "old process still alive after ${t.oldExitPolls} checks, killing it"`,
-        `  sh.Run "taskkill /F /T /PID ${pid}", 0, True`,
+        // No /T: wscript was spawned by the old app, so it is in the old app's process tree and /T killed
+        // this very script (2026-11-24 and 2026-11-29: the log ended at "killing it", no installer ran).
+        `  sh.Run "taskkill /F /PID ${pid}", 0, True`,
         `  WScript.Sleep ${t.killWaitMs}`,
         'End If',
         'Log "running installer"',
@@ -95,9 +104,15 @@ function buildWindowsUpdateScript({ pid, exeName, execPath, updateExePath, logPa
         // The installer's own "run after finish" may already have started the app, so only
         // launch it when nothing is running; then check again, up to `relaunchAttempts` times.
         `For attempt = 1 To ${t.relaunchAttempts}`,
-        `  If Running("Name = '${wql(exeName)}'") Then`,
-        '    Log "app is running"',
-        '    Exit For',
+        '  If AppRunning() Then',
+        // Seen running once is not enough: an instance that bounces off the single-instance lock or dies in
+        // startup is gone seconds later, so check again before declaring success.
+        `    WScript.Sleep ${t.stableWaitMs}`,
+        '    If AppRunning() Then',
+        '      Log "app is running"',
+        '      Exit For',
+        '    End If',
+        '    Log "app exited again shortly after starting"',
         '  End If',
         '  Log "relaunch attempt " & attempt',
         `  sh.Run ${q(q(execPath))}, 1, False`,
