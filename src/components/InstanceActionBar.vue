@@ -627,7 +627,8 @@
         }
         const current = currentInstanceSnapshot.value;
         if (current?.gameRunning && current.location === resolvedInstanceLocation.value) {
-            return current.players;
+            // Those who already left are not "in" the instance any more.
+            return current.players.filter((p) => !p.leftTime);
         }
         return null;
     });

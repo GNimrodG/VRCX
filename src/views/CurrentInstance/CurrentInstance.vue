@@ -102,8 +102,7 @@
                         v-for="player in rows"
                         :key="player.userId"
                         :player="player"
-                        :game-running="snapshot.gameRunning"
-                        :ended-at="snapshot.updatedAt"
+                        :frozen-at="player.frozenAt"
                         @visible="loadUser(player.userId)" />
                 </div>
             </div>
@@ -112,7 +111,7 @@
 </template>
 
 <script setup>
-    import { computed, ref, watch } from 'vue';
+    import { computed, onActivated, onDeactivated, ref, watch } from 'vue';
     import { User } from 'lucide-vue-next';
     import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
     import { storeToRefs } from 'pinia';
@@ -122,14 +121,8 @@
     import { instanceRequest, queryRequest } from '../../api';
     import { showUserDialog } from '../../coordinators/userCoordinator';
     import { showWorldDialog } from '../../coordinators/worldCoordinator';
-    import {
-        useAppearanceSettingsStore,
-        useFriendStore,
-        useGalleryStore,
-        useLocationStore,
-        useUserStore
-    } from '../../stores';
-    import { useCurrentInstanceStore } from '../../stores/currentInstance';
+    import { useFriendStore, useGalleryStore, useLocationStore, useUserStore } from '../../stores';
+    import { orderPlayers, useCurrentInstanceStore } from '../../stores/currentInstance';
     import { useUserDisplay } from '../../composables/useUserDisplay';
 
     import IconFrame from '../../components/IconFrame.vue';
@@ -142,17 +135,30 @@
     const { userImage, userStatusClass } = useUserDisplay();
     const { cachedUsers, currentUser } = storeToRefs(useUserStore());
     const { lastLocation } = storeToRefs(useLocationStore());
-    const { instanceUsersSortAlphabetical } = storeToRefs(useAppearanceSettingsStore());
     const { friends } = storeToRefs(useFriendStore());
     const { showFullscreenImageDialog } = useGalleryStore();
 
     const L = computed(() => parseLocation(snapshot.value?.location ?? ''));
 
+    // MainLayout keeps visited views alive (KeepAlive), so a hidden view is
+    // still mounted and its watchers still run. Everything that talks to the
+    // API waits for the tab to actually be looked at. Joins and leaves are
+    // tracked regardless, by `stores/currentInstance.js`, and cost no requests.
+    const active = ref(true);
+    onActivated(() => {
+        active.value = true;
+    });
+    onDeactivated(() => {
+        active.value = false;
+    });
+
     // Same role as `userDialog.instance.ref`: the instance's capacity, platform
-    // counts, languages, owner and world. Refetched when the location changes
-    // and from the pill's refresh button; kept as the last result if VRChat
-    // can't answer (a closed instance after the game exited).
+    // counts, languages, owner and world. Fetched once per location, the first
+    // time the tab is shown for it, and again from the pill's refresh button;
+    // kept as the last result if VRChat can't answer (a closed instance after
+    // the game exited).
     const instance = ref({});
+    let fetchedFor = '';
     async function refreshInstance() {
         const location = L.value;
         if (!location.isRealInstance) {
@@ -180,14 +186,24 @@
             // keep whatever we already have
         }
     }
+    function loadInstanceIfNeeded() {
+        if (active.value && fetchedFor !== L.value.tag) {
+            fetchedFor = L.value.tag;
+            refreshInstance();
+        }
+    }
     watch(
         () => snapshot.value?.location,
         () => {
+            // A new instance: drop the old one's details at once (the header
+            // falls back to the snapshot's own world name), fetch when shown.
             instance.value = {};
-            refreshInstance();
+            fetchedFor = '';
+            loadInstanceIfNeeded();
         },
         { immediate: true }
     );
+    watch(active, loadInstanceIfNeeded);
 
     const worldName = computed(() => instance.value.world?.name || snapshot.value?.worldName || L.value.worldId);
 
@@ -202,9 +218,9 @@
     });
     const creator = computed(() => (creatorId.value ? (cachedUsers.value.get(creatorId.value) ?? null) : null));
     watch(
-        creatorId,
-        (id) => {
-            if (id && !cachedUsers.value.has(id)) {
+        [creatorId, active],
+        ([id, isActive]) => {
+            if (isActive && id && !cachedUsers.value.has(id)) {
                 queryRequest.fetch('user', { userId: id }).catch(() => {});
             }
         },
@@ -214,23 +230,22 @@
     // Every player, not only friends. A player this client has never held is a
     // bare object until it's resolved below.
     const rows = computed(() => {
-        const list = (snapshot.value?.players ?? []).map((player) => ({
+        const current = snapshot.value;
+        const list = (current?.players ?? []).map((player) => ({
             ...player,
+            // When this player's time stopped: they left, or we did.
+            frozenAt: player.leftTime || (current.gameRunning ? 0 : current.updatedAt),
             user: cachedUsers.value.get(player.userId) ?? { id: player.userId, displayName: player.displayName }
         }));
-        return list.sort(
-            instanceUsersSortAlphabetical.value
-                ? (a, b) => compareByDisplayName(a.user, b.user)
-                : (a, b) => a.joinTime - b.joinTime
-        );
+        return orderPlayers(list);
     });
 
-    const barPlayers = computed(() => snapshot.value?.players ?? null);
+    // The pill counts and lists who is in the instance, not who has left it.
+    const presentPlayers = computed(() => (snapshot.value?.players ?? []).filter((p) => !p.leftTime));
+    const barPlayers = computed(() => (snapshot.value ? presentPlayers.value : null));
     const friendCount = computed(
         () =>
-            (snapshot.value?.players ?? []).filter(
-                (p) => p.userId !== currentUser.value.id && friends.value.has(p.userId)
-            ).length
+            presentPlayers.value.filter((p) => p.userId !== currentUser.value.id && friends.value.has(p.userId)).length
     );
 
     // A player this client has never held is shown from the snapshot at once
@@ -240,7 +255,7 @@
     // (src/api/userCache.ts), so a 60-person instance can't burst the API.
     const requested = new Set();
     function loadUser(userId) {
-        if (cachedUsers.value.has(userId) || requested.has(userId)) {
+        if (!active.value || cachedUsers.value.has(userId) || requested.has(userId)) {
             return;
         }
         requested.add(userId);

@@ -25,18 +25,18 @@ const stubs = {
 };
 
 describe('CurrentInstancePlayer', () => {
-    test('while the game runs it shows a live timer and is not faded', () => {
+    test('while the player is here it shows a live timer and is not faded', () => {
         const wrapper = mount(CurrentInstancePlayer, {
-            props: { player, gameRunning: true },
+            props: { player },
             global: { stubs }
         });
         expect(wrapper.find('.live-timer').exists()).toBe(true);
         expect(wrapper.classes()).not.toContain('opacity-50');
     });
 
-    test('after the game closes the timer is frozen at the time we left, and the tile is faded', () => {
+    test('once frozen (the player left, or the game closed) the timer stops there and the tile is faded', () => {
         const wrapper = mount(CurrentInstancePlayer, {
-            props: { player, gameRunning: false, endedAt: JOINED + 42 * 60_000 },
+            props: { player, frozenAt: JOINED + 42 * 60_000 },
             global: { stubs }
         });
         expect(wrapper.find('.live-timer').exists()).toBe(false);
@@ -46,7 +46,7 @@ describe('CurrentInstancePlayer', () => {
 
     test('shows a dash when the join time or end time is unknown', () => {
         const wrapper = mount(CurrentInstancePlayer, {
-            props: { player: { ...player, joinTime: 0 }, gameRunning: false, endedAt: JOINED },
+            props: { player: { ...player, joinTime: 0 }, frozenAt: JOINED },
             global: { stubs }
         });
         expect(wrapper.text()).toContain('-');

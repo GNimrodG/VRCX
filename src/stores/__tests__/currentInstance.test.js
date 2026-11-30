@@ -11,7 +11,8 @@ vi.mock('../game', () => ({
 }));
 vi.mock('../../services/config', () => ({ default: { setObject, getObject } }));
 
-const { CURRENT_INSTANCE_KEY, normalizeSnapshot, useCurrentInstanceStore } = await import('../currentInstance');
+const { CURRENT_INSTANCE_KEY, normalizeSnapshot, orderPlayers, useCurrentInstanceStore } =
+    await import('../currentInstance');
 const { useLocationStore } = await import('../location');
 
 const LOCATION = 'wrld_00000000-0000-0000-0000-000000000001:12345~region(eu)';
@@ -37,10 +38,122 @@ describe('normalizeSnapshot', () => {
         ).toEqual({
             location: LOCATION,
             worldName: '',
-            players: [{ userId: 'usr_a', displayName: 'A', joinTime: 5 }],
+            players: [{ userId: 'usr_a', displayName: 'A', joinTime: 5, leftTime: 0 }],
             gameRunning: false,
             updatedAt: 0
         });
+    });
+});
+
+describe('orderPlayers', () => {
+    const row = (name, leftTime = 0) => ({ leftTime, user: { displayName: name } });
+    const names = (rows) => rows.map((r) => r.user.displayName);
+
+    test('those still here come first, alphabetically', () => {
+        expect(names(orderPlayers([row('Charlie'), row('alice'), row('Bob')]))).toEqual(['alice', 'Bob', 'Charlie']);
+    });
+
+    test('leavers follow, whoever left last first', () => {
+        const ordered = orderPlayers([row('Zed', 100), row('Amy', 300), row('Mia'), row('Ben', 200), row('Al')]);
+        expect(names(ordered)).toEqual(['Al', 'Mia', 'Amy', 'Ben', 'Zed']);
+    });
+
+    test('leavers who left at the same moment fall back to alphabetical, and the input is untouched', () => {
+        const input = [row('Zed', 100), row('Amy', 100)];
+        expect(names(orderPlayers(input))).toEqual(['Amy', 'Zed']);
+        expect(names(input)).toEqual(['Zed', 'Amy']);
+    });
+});
+
+describe('leavers', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        setActivePinia(createPinia());
+        isGameRunning.value = false;
+        setObject.mockClear();
+        getObject.mockReset().mockResolvedValue(null);
+    });
+
+    afterEach(() => {
+        useCurrentInstanceStore().$dispose();
+        vi.useRealTimers();
+    });
+
+    const OTHER_LOCATION = 'wrld_00000000-0000-0000-0000-000000000002:99999~region(eu)';
+
+    test('a player who leaves stays in the list with the time they left', async () => {
+        const store = useCurrentInstanceStore();
+        const locationStore = useLocationStore();
+        isGameRunning.value = true;
+        locationStore.lastLocation.location = LOCATION;
+        join(locationStore, 'usr_a', 'A', 100);
+        join(locationStore, 'usr_b', 'B', 200);
+        await nextTick();
+
+        vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+        locationStore.lastLocation.playerList.delete('usr_a');
+        await nextTick();
+
+        const a = store.snapshot.players.find((p) => p.userId === 'usr_a');
+        const b = store.snapshot.players.find((p) => p.userId === 'usr_b');
+        expect(a.leftTime).toBe(Date.parse('2026-11-30T12:00:00Z'));
+        expect(a.joinTime).toBe(100);
+        expect(b.leftTime).toBe(0);
+    });
+
+    test('someone who rejoins is present again with the new join time', async () => {
+        const store = useCurrentInstanceStore();
+        const locationStore = useLocationStore();
+        isGameRunning.value = true;
+        locationStore.lastLocation.location = LOCATION;
+        join(locationStore, 'usr_a', 'A', 100);
+        await nextTick();
+        locationStore.lastLocation.playerList.delete('usr_a');
+        await nextTick();
+        expect(store.snapshot.players[0].leftTime).toBeGreaterThan(0);
+
+        join(locationStore, 'usr_a', 'A', 500);
+        await nextTick();
+        expect(store.snapshot.players).toHaveLength(1);
+        expect(store.snapshot.players[0]).toMatchObject({ joinTime: 500, leftTime: 0 });
+    });
+
+    test('moving to another instance does not turn the old one into leavers', async () => {
+        const store = useCurrentInstanceStore();
+        const locationStore = useLocationStore();
+        isGameRunning.value = true;
+        locationStore.lastLocation.location = LOCATION;
+        join(locationStore, 'usr_a', 'A', 100);
+        await nextTick();
+
+        locationStore.lastLocation.location = OTHER_LOCATION;
+        locationStore.lastLocation.playerList = new Map();
+        join(locationStore, 'usr_b', 'B', 300);
+        await nextTick();
+
+        expect(store.snapshot.location).toBe(OTHER_LOCATION);
+        expect(store.snapshot.players.map((p) => p.userId)).toEqual(['usr_b']);
+    });
+
+    test('leavers survive the game closing, so their time stays recorded', async () => {
+        const store = useCurrentInstanceStore();
+        const locationStore = useLocationStore();
+        isGameRunning.value = true;
+        locationStore.lastLocation.location = LOCATION;
+        join(locationStore, 'usr_a', 'A', 100);
+        join(locationStore, 'usr_b', 'B', 200);
+        await nextTick();
+        locationStore.lastLocation.playerList.delete('usr_a');
+        await nextTick();
+
+        isGameRunning.value = false;
+        locationStore.lastLocation.location = '';
+        locationStore.lastLocation.playerList = new Map();
+        await nextTick();
+
+        expect(store.snapshot.gameRunning).toBe(false);
+        expect(store.snapshot.players.find((p) => p.userId === 'usr_a').leftTime).toBeGreaterThan(0);
+        expect(store.snapshot.players.find((p) => p.userId === 'usr_b').leftTime).toBe(0);
     });
 });
 
@@ -54,6 +167,7 @@ describe('useCurrentInstanceStore', () => {
     });
 
     afterEach(() => {
+        useCurrentInstanceStore().$dispose();
         vi.useRealTimers();
     });
 
