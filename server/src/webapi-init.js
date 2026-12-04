@@ -12,6 +12,7 @@
  * use for a VRChat session at all.
  */
 import { CookieStore } from './cookies.js';
+import { getFreshEntity, getStoredEntity } from './entity-cache.js';
 import { installWebApiGlobal, WebApiShim } from './shims/webapi.js';
 import { getStoredUser } from './user-cache.js';
 
@@ -23,8 +24,10 @@ import { getStoredUser } from './user-cache.js';
 export function installWebApi(handle, { userAgent }) {
     const cookies = new CookieStore().attach(handle.sqlite).load();
     const webApi = installWebApiGlobal(new WebApiShim({ cookies, userAgent }));
-    // The same lookup clients reach through the `usercache` RPC target, for
-    // the server's own copy of `src/api/queryRequest.ts`.
+    // The same lookups clients reach through the `usercache` and `entitycache`
+    // RPC targets, for the server's own copy of `src/api/queryRequest.ts` and
+    // `src/api/world.ts`/`avatar.ts`.
     globalThis.UserCache = { get: getStoredUser };
+    globalThis.EntityCache = { get: getStoredEntity, getFresh: getFreshEntity };
     return { webApi, cookies };
 }

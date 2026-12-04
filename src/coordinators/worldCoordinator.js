@@ -110,9 +110,12 @@ export function showWorldDialog(tag, shortName = null, options = {}) {
             D.timeSpent = ref.timeSpent;
         }
     });
-    const loadWorldRequest = worldRequest.getWorld({
-        worldId: L.worldId
-    });
+    const loadWorldRequest = worldRequest.getWorld(
+        {
+            worldId: L.worldId
+        },
+        { force: forceRefresh }
+    );
     loadWorldRequest
         .catch((err) => {
             nextTick(() => (D.loading = false));

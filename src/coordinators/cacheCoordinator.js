@@ -127,11 +127,19 @@ async function getBundleDateSize(ref) {
         if (!fileId || !version) {
             continue;
         }
-        const args = await queryRequest.fetch('fileAnalysis', {
-            fileId,
-            version,
-            variant
-        });
+        const args = await queryRequest
+            .fetch('fileAnalysis', {
+                fileId,
+                version,
+                variant
+            })
+            .catch((err) => {
+                // A deleted/private world or avatar can still be shown from
+                // its last known data (entity_cache), but its asset files may
+                // already be gone; there is just no size to add here.
+                console.error('Failed to load file analysis:', err);
+                return null;
+            });
         if (!args?.json?.success) {
             continue;
         }

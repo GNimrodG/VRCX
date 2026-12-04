@@ -35,6 +35,7 @@
  * lockstep with the server it's talking to.
  */
 import { createApiKey, listApiKeys, revokeApiKey, SCOPES } from './api-keys.js';
+import { getFreshEntity, getStoredEntity } from './entity-cache.js';
 import { log } from './log.js';
 import { getUpdateInfo } from './update-release.js';
 import { getStoredUser } from './user-cache.js';
@@ -64,6 +65,10 @@ const targets = {
     // Persistent user cache (`user-cache.js`): lets a client ask "does the
     // server already know this user?" before spending a VRChat API call.
     usercache: () => ({ get: getStoredUser }),
+    // Persistent world/avatar cache (`entity-cache.js`): `getFresh` backs the
+    // short cache-first read, `get` keeps rendering a world or avatar VRChat
+    // now answers 403/404 for, from the last copy the server saw.
+    entitycache: () => ({ get: getStoredEntity, getFresh: getFreshEntity }),
     // Key management for clients that already hold a session over this
     // channel (the desktop app's in-app dialog), the RPC twin of the
     // session-authenticated /api/keys routes. Absent unless the API is

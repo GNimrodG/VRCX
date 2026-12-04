@@ -55,9 +55,11 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `build-scripts/patch-package-version.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md) |
 | `build-scripts/rename-builds.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md) |
 | `build-scripts/utils.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md) |
+| `client-desktop/shims/entity-cache-target.js` | [split-seams](patch-inventory/split-seams.md) |
 | `client-desktop/shims/user-cache-target.js` | [split-seams](patch-inventory/split-seams.md) |
 | `client-web/shims/app-api.js` | [notifications](patch-inventory/notifications.md) |
 | `client-web/shims/current-instance-sync.js` | [current-instance](patch-inventory/current-instance.md) |
+| `client-web/shims/entity-cache-target.js` | [split-seams](patch-inventory/split-seams.md) |
 | `client-web/shims/user-cache-target.js` | [split-seams](patch-inventory/split-seams.md) |
 | `Dotnet/AppApi/Cef/**` | [build-packaging-ci](patch-inventory/build-packaging-ci.md) |
 | `Dotnet/AppApi/Cef/AppApiCef.cs` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
@@ -105,8 +107,11 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src-electron/preload.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md), [split-seams](patch-inventory/split-seams.md), [updater](patch-inventory/updater.md), [notifications](patch-inventory/notifications.md) |
 | `src-electron/windowsUpdateScript.js` | [updater](patch-inventory/updater.md) |
 | `src/**/__tests__/**` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
+| `src/api/avatar.ts` | [split-seams](patch-inventory/split-seams.md) |
+| `src/api/entityCache.ts` | [split-seams](patch-inventory/split-seams.md) |
 | `src/api/queryRequest.ts` | [split-seams](patch-inventory/split-seams.md) |
 | `src/api/userCache.ts` | [split-seams](patch-inventory/split-seams.md) |
+| `src/api/world.ts` | [split-seams](patch-inventory/split-seams.md) |
 | `src/components/dialogs/AvatarDialog/AvatarDialog.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/components/dialogs/AvatarDialog/AvatarPerformanceTab.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/components/dialogs/UserDialog/__tests__/UserDialogInfoTab.test.js` | [current-instance](patch-inventory/current-instance.md) |
@@ -122,13 +127,16 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/components/nav-menu/NavMenuFooter.vue` | [branding-and-versioning](patch-inventory/branding-and-versioning.md) |
 | `src/components/StatusBar.vue` | [split-seams](patch-inventory/split-seams.md) |
 | `src/components/statusBarUtils.js` | [split-seams](patch-inventory/split-seams.md) |
-| `src/coordinators/avatarCoordinator.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
+| `src/coordinators/avatarCoordinator.js` | [friends-and-users](patch-inventory/friends-and-users.md), [split-seams](patch-inventory/split-seams.md) |
+| `src/coordinators/cacheCoordinator.js` | [split-seams](patch-inventory/split-seams.md) |
+| `src/coordinators/favoriteCoordinator.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/coordinators/friendPresenceCoordinator.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/coordinators/friendRelationshipCoordinator.js` | [notifications](patch-inventory/notifications.md), [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/coordinators/friendSyncCoordinator.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/coordinators/gameCoordinator.js` | [other-features](patch-inventory/other-features.md) |
 | `src/coordinators/gameLogCoordinator.js` | [notifications](patch-inventory/notifications.md) |
 | `src/coordinators/userCoordinator.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
+| `src/coordinators/worldCoordinator.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/localization/en.json` | [split-seams](patch-inventory/split-seams.md), [branding-and-versioning](patch-inventory/branding-and-versioning.md), [updater](patch-inventory/updater.md), [startup-and-host-os](patch-inventory/startup-and-host-os.md), [notifications](patch-inventory/notifications.md), [friends-and-users](patch-inventory/friends-and-users.md), [current-instance](patch-inventory/current-instance.md), [other-features](patch-inventory/other-features.md) |
 | `src/plugins/interopApi.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/plugins/router.js` | [current-instance](patch-inventory/current-instance.md) |
@@ -159,6 +167,8 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/styles/globals.css` | [split-seams](patch-inventory/split-seams.md) |
 | `src/types/globals.d.ts` | [updater](patch-inventory/updater.md), [startup-and-host-os](patch-inventory/startup-and-host-os.md), [notifications](patch-inventory/notifications.md) |
 | `src/views/CurrentInstance/CurrentInstance.vue` | [current-instance](patch-inventory/current-instance.md) |
+| `src/views/Favorites/FavoritesAvatar.vue` | [split-seams](patch-inventory/split-seams.md) |
+| `src/views/Favorites/FavoritesWorld.vue` | [split-seams](patch-inventory/split-seams.md) |
 | `src/views/FriendLog/FriendLog.vue` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/FriendsLocations/__tests__/FriendsLocations.test.js` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
 | `src/views/GameLog/components/GameLogSessionsSegment.vue` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |

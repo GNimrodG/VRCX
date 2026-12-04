@@ -17,18 +17,53 @@ import type { Json } from '../types/vrcx';
 import { patchAndRefetchActiveQuery, queryKeys } from '../queries';
 import { request } from '../services/request';
 import { applyWorld } from '../coordinators/worldCoordinator';
+import { getFreshEntity, getStoredEntity, isUnavailableEntityError } from './entityCache';
 
 const worldReq = {
-    getWorld(params: GetWorld['path']): Promise<{ json: Json<World>; ref: any; params: GetWorld['path'] }> {
-        return request(`worlds/${params.worldId}`, {
-            method: 'GET'
-        }).then((json) => {
+    /**
+     * @param params
+     * @param options.force Skip the short cache-first window and ask VRChat
+     *   (an explicit refresh); the deleted/private fallback still applies
+     */
+    async getWorld(
+        params: GetWorld['path'],
+        options: { force?: boolean } = {}
+    ): Promise<{ json: Json<World>; ref: any; params: GetWorld['path'] }> {
+        if (!options.force) {
+            const stored = await getFreshEntity('world', params.worldId);
+            if (stored) {
+                const json = { ...stored.entity, $lastFetch: stored.fetchedAt } as Json<World>;
+                return {
+                    json,
+                    params,
+                    ref: applyWorld(json)
+                };
+            }
+        }
+        try {
+            const json = await request(`worlds/${params.worldId}`, {
+                method: 'GET'
+            });
             return {
                 json,
                 params,
                 ref: applyWorld(json)
             };
-        });
+        } catch (err) {
+            // Deleted/private world (403/404, or request.js's -1 bail for a
+            // repeat of one): keep the last data VRChat showed the server
+            // instead of surfacing the world as unavailable.
+            const stored = isUnavailableEntityError(err) ? await getStoredEntity('world', params.worldId) : null;
+            if (!stored) {
+                throw err;
+            }
+            const json = { ...stored.entity, $lastFetch: stored.fetchedAt } as Json<World>;
+            return {
+                json,
+                params,
+                ref: applyWorld(json)
+            };
+        }
     },
 
     getWorlds(

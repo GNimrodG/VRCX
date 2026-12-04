@@ -1095,9 +1095,12 @@
                     break;
                 }
                 try {
-                    const args = await avatarRequest.getAvatar({
-                        avatarId
-                    });
+                    const args = await avatarRequest.getAvatar(
+                        {
+                            avatarId
+                        },
+                        { force: true }
+                    );
                     applyAvatar(args.json);
                 } catch (err) {
                     console.error(err);

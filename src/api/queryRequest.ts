@@ -80,7 +80,7 @@ const registry = Object.freeze({
             ...entityQueryPolicies.world,
             staleTime: 0
         }),
-        queryFn: (params) => worldRequest.getWorld(params)
+        queryFn: (params) => worldRequest.getWorld(params, { force: true })
     },
     worldsByUser: {
         key: (params) => queryKeys.worldsByUser(params),

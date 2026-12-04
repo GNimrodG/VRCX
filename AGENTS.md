@@ -313,7 +313,7 @@ pnpm run server -- migrate --db=<copy>    # must say "Already at version N" or m
 pnpm run server -- tables --db=<copy>
 ```
 
-Optionally diff its `sqlite_schema` against a fresh `migrate --create --user=<usr_...>` of the merged code. Expect only (a) `DEFAULT` clauses on columns upstream added with `ALTER TABLE` to older databases, and (b) server-created runtime tables (`cookies`, `notification_delivery`, `public_user_cache`). There is no desktop-build comparison: this fork's desktop client no longer opens SQLite, so only an upstream build could produce one, and the server runs upstream's migration code unmodified anyway.
+Optionally diff its `sqlite_schema` against a fresh `migrate --create --user=<usr_...>` of the merged code. Expect only (a) `DEFAULT` clauses on columns upstream added with `ALTER TABLE` to older databases, and (b) server-created runtime tables (`cookies`, `notification_delivery`, `public_user_cache`, `entity_cache`). There is no desktop-build comparison: this fork's desktop client no longer opens SQLite, so only an upstream build could produce one, and the server runs upstream's migration code unmodified anyway.
 
 ---
 

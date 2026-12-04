@@ -19,18 +19,50 @@ import type { Json } from '../types/vrcx';
 import { patchAndRefetchActiveQuery, queryKeys } from '../queries';
 import { request } from '../services/request';
 import { applyCurrentUser } from '../coordinators/userCoordinator';
+import { getFreshEntity, getStoredEntity, isUnavailableEntityError } from './entityCache';
 
 const avatarReq = {
-    getAvatar(params: GetAvatar['path']): Promise<{ json: Json<Avatar>; params: GetAvatar['path'] }> {
-        return request(`avatars/${params.avatarId}`, {
-            method: 'GET'
-        }).then((json) => {
-            const args = {
+    /**
+     * @param params
+     * @param options.force Skip the short cache-first window and ask VRChat
+     *   (an explicit refresh); the deleted/private fallback still applies
+     */
+    async getAvatar(
+        params: GetAvatar['path'],
+        options: { force?: boolean } = {}
+    ): Promise<{ json: Json<Avatar>; params: GetAvatar['path'] }> {
+        if (!options.force) {
+            const stored = await getFreshEntity('avatar', params.avatarId);
+            if (stored) {
+                const json = { ...stored.entity, $lastFetch: stored.fetchedAt } as Json<Avatar>;
+                return {
+                    json,
+                    params
+                };
+            }
+        }
+        try {
+            const json = await request(`avatars/${params.avatarId}`, {
+                method: 'GET'
+            });
+            return {
                 json,
                 params
             };
-            return args;
-        });
+        } catch (err) {
+            // Private/deleted avatar (403/404, or request.js's -1 bail for a
+            // repeat of one): fall back to the last data the server saw rather
+            // than reporting the avatar as unavailable.
+            const stored = isUnavailableEntityError(err) ? await getStoredEntity('avatar', params.avatarId) : null;
+            if (!stored) {
+                throw err;
+            }
+            const json = { ...stored.entity, $lastFetch: stored.fetchedAt } as Json<Avatar>;
+            return {
+                json,
+                params
+            };
+        }
     },
 
     getAvatars(params: SearchAvatars['query']): Promise<{ json: Json<Avatar[]>; params: SearchAvatars['query'] }> {

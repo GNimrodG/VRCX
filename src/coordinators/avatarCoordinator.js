@@ -119,14 +119,19 @@ export function showAvatarDialog(avatarId, options = {}) {
         nextTick(() => (D.loading = false));
     }
     const loadAvatarRequest = forceRefresh
-        ? avatarRequest.getAvatar({ avatarId })
+        ? avatarRequest.getAvatar({ avatarId }, { force: true })
         : queryRequest.fetch('avatar.dialog', { avatarId });
     loadAvatarRequest
         .then((args) => {
             const ref = applyAvatar(args.json);
             D.ref = ref;
             uiStore.setDialogCrumbLabel('avatar', D.id, D.ref?.name || D.id);
-            avatarStore.getAvatarGallery(avatarId);
+            // Catching is new with the entity-cache fallback in `api/avatar.ts`:
+            // a private/deleted avatar now opens from its last known data, and
+            // its gallery request is the one follow-up that may still 403/404.
+            avatarStore.getAvatarGallery(avatarId).catch((err) => {
+                console.error('Failed to load avatar gallery:', err);
+            });
             avatarStore.updateVRChatAvatarCache();
             if (/quest/.test(ref.tags)) {
                 D.isQuestFallback = true;

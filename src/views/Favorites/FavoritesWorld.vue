@@ -1083,9 +1083,12 @@
                     break;
                 }
                 try {
-                    await worldRequest.getWorld({
-                        worldId
-                    });
+                    await worldRequest.getWorld(
+                        {
+                            worldId
+                        },
+                        { force: true }
+                    );
                 } catch (err) {
                     console.error(err);
                 }

@@ -16,6 +16,7 @@ import { i18n } from '../plugins/i18n';
 import { processBulk } from '../services/request';
 import { watchState } from '../services/watchState';
 import { compareByName, createDefaultFavoriteCachedRef, removeFromArray, replaceReactiveObject } from '../shared/utils';
+import { getStoredEntity } from '../api/entityCache';
 
 // --- handleFavorite / handleFavoriteAtDelete / handleFavoriteAdd ---
 
@@ -428,9 +429,46 @@ export async function refreshFavoriteAvatars(tag) {
 }
 
 /**
- * @returns {void}
+ * Fill favourite worlds/avatars that the live lists no longer include (VRChat
+ * omits deleted/private ones from `worlds/favorites` and `avatars/favorites`)
+ * from the server's persistent entity cache, so they keep their last known
+ * name, author and thumbnail instead of rendering as unavailable. They stay
+ * flagged `deleted`, matching the local `cache_world`/`cache_avatar` fallback
+ * in `applyFavorite` below.
+ *
+ * Runs after `refreshFavoriteItems`' live lists have been applied, so an entry
+ * still missing from memory here really is gone; only those ids cost an RPC.
+ *
+ * @returns {Promise<void>}
  */
-export function refreshFavoriteItems() {
+async function fillMissingFavoriteEntities() {
+    const favoriteStore = useFavoriteStore();
+    const worldStore = useWorldStore();
+    const avatarStore = useAvatarStore();
+    for (const ctx of favoriteStore.state.favoriteObjects.values()) {
+        const isWorld = ctx.type === 'world' || ctx.type === 'vrcPlusWorld';
+        if (!isWorld && ctx.type !== 'avatar') {
+            continue;
+        }
+        const cached = isWorld ? worldStore.cachedWorlds.get(ctx.id) : avatarStore.cachedAvatars.get(ctx.id);
+        if (typeof cached !== 'undefined') {
+            continue;
+        }
+        const stored = await getStoredEntity(isWorld ? 'world' : 'avatar', ctx.id);
+        if (!stored) {
+            continue;
+        }
+        const ref = isWorld ? applyWorld(stored.entity) : applyAvatar(stored.entity);
+        ctx.ref = ref;
+        ctx.name = ref.name;
+        ctx.deleted = true;
+    }
+}
+
+/**
+ * @returns {Promise<void>}
+ */
+export async function refreshFavoriteItems() {
     const favoriteStore = useFavoriteStore();
     const types = {
         world: [0, (params) => favoriteRequest.getFavoriteWorlds(params)],
@@ -447,35 +485,42 @@ export function refreshFavoriteItems() {
         }
         ++type[0];
     }
+    const jobs = [];
     for (const type in types) {
         const [N, fn] = types[type];
         if (N > 0) {
             if (type === 'avatar') {
                 for (const tag of tags) {
+                    jobs.push(
+                        processBulk({
+                            fn,
+                            N,
+                            handle: (args) => handleFavoriteAvatarList(args),
+                            params: {
+                                n: 300,
+                                offset: 0,
+                                tag
+                            }
+                        })
+                    );
+                }
+            } else {
+                jobs.push(
                     processBulk({
                         fn,
                         N,
-                        handle: (args) => handleFavoriteAvatarList(args),
+                        handle: (args) => handleFavoriteWorldList(args),
                         params: {
                             n: 300,
-                            offset: 0,
-                            tag
+                            offset: 0
                         }
-                    });
-                }
-            } else {
-                processBulk({
-                    fn,
-                    N,
-                    handle: (args) => handleFavoriteWorldList(args),
-                    params: {
-                        n: 300,
-                        offset: 0
-                    }
-                });
+                    })
+                );
             }
         }
     }
+    await Promise.allSettled(jobs);
+    await fillMissingFavoriteEntities();
 }
 
 // --- Sort helpers ---

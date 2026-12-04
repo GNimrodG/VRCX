@@ -18,7 +18,8 @@
  * JSON.stringify(error)`, and an Error stringifies to `{}`.
  */
 import { recordFromResponseBody } from '../discord-ids.js';
-import { recordFromResponse } from '../user-cache.js';
+import { recordFromResponse as recordEntityFromResponse } from '../entity-cache.js';
+import { recordFromResponse as recordUserFromResponse } from '../user-cache.js';
 import { log } from '../log.js';
 
 /** Matches Dotnet/WebApi.cs:86. */
@@ -288,15 +289,17 @@ export class WebApiShim {
     }
 
     /**
-     * Side channel for the persistent user cache (`user-cache.js`), run on the
-     * final result of every `Execute`. Kept out of `#readBody` because it needs
-     * the request (to tell `users/{id}` from any other JSON).
+     * Side channels for the persistent caches (`user-cache.js`,
+     * `entity-cache.js`), run on the final result of every `Execute`. Kept out
+     * of `#readBody` because they need the request (to tell `users/{id}` from
+     * `worlds/{id}`, or either from any other JSON).
      *
      * @param {Record<string, any>} options
      * @param {{ Item1: number, Item2: string }} result
      */
     #observe(options, result) {
-        recordFromResponse(options, result);
+        recordUserFromResponse(options, result);
+        recordEntityFromResponse(options, result);
         return result;
     }
 }

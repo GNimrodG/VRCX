@@ -50,7 +50,7 @@ export const clientId = (globalThis.crypto?.randomUUID?.() ?? `c${Math.random().
     .slice(0, 64);
 
 /**
- * @param {'db' | 'config' | 'webapi'} target
+ * @param {'db' | 'config' | 'webapi' | 'usercache' | 'entitycache'} target
  * @param {string} method
  * @param {any[]} [args]
  * @returns {Promise<any>}
