@@ -35,20 +35,37 @@ jobs:
 
             # --force bypasses update-check.js's own 6h cache — this runs
             # once a day, a fresh answer every time is exactly the point.
-            # check-update's own exit code (1 specifically means "a sync is
-            # needed and no fork tag exists for it yet", not an error) is
-            # the signal the next step acts on; `if` here just keeps a
-            # deliberate non-zero exit from failing the job.
             - name: Run check-update
               id: check
+              env:
+                  # Authenticated GitHub API calls are capped at 5000/hour
+                  # instead of 60/hour *per IP*, and hosted runners share IPs
+                  # — the 2026-12-04 run died on a 403 rate limit.
+                  GH_TOKEN: ${{ github.token }}
               run: |
                   set -uo pipefail
-                  if pnpm run --silent server -- check-update --json --force > result.json; then
-                      echo "needs_issue=false" >> "$GITHUB_OUTPUT"
-                  else
-                      echo "needs_issue=true" >> "$GITHUB_OUTPUT"
-                  fi
+                  status=0
+                  pnpm run --silent server -- check-update --json --force > result.json || status=$?
                   cat result.json
+
+                  # Exit 0 means "up to date, or a fork release already
+                  # exists". Exit 1 is overloaded: cli.js uses it both for "a
+                  # sync is needed" and for a fatal error (e.g. the GitHub
+                  # API call failing, which writes nothing to result.json and
+                  # used to be misread as "open an issue", then crashed the
+                  # next step parsing an empty file). Discriminate on the
+                  # payload, not the exit code.
+                  if [ "$status" -eq 0 ]; then
+                      echo "needs_issue=false" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  issue_title=$(node -e "try{process.stdout.write(JSON.parse(require('fs').readFileSync('result.json','utf8')).issueTitle||'')}catch{}")
+                  if [ -n "$issue_title" ]; then
+                      echo "needs_issue=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  echo "::error::check-update exited $status without a usable result — the GitHub API call itself failed (see the log above). Not opening an issue."
+                  exit 1
 
             # gh issue create errors on a label that doesn't exist yet;
             # --force makes this idempotent (create-or-update) so the first
