@@ -94,12 +94,6 @@ export const aliases = {
  * matching is by exact package name, since there is no path to resolve.
  */
 export const packageAliases = {
-    // `worker-timers` schedules through a Web Worker built from a blob URL.
-    // `Worker` does not exist in Node, and the failure is deferred to the first
-    // setTimeout call rather than to import time, so it surfaces as a mystery
-    // crash mid-run. Upstream's own vitest.setup.js mocks this the same way.
-    'worker-timers': 'server/src/shims/worker-timers.js',
-
     // Every API error in `src/services/request.js` and the coordinators is
     // reported as a toast. Headless, those become structured log lines (and,
     // from phase 3, events on the client stream).

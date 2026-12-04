@@ -39,8 +39,6 @@ import { useVrStore } from '../../src/stores/vr.js';
 import { installCurrentInstanceSync } from '../../client-web/shims/current-instance-sync.js';
 import { watchState } from '../../src/services/watchState.js';
 
-import * as workerTimers from 'worker-timers';
-
 export const useUpdateLoopStore = defineStore('UpdateLoop', () => {
     const vrStore = useVrStore();
     let started = false;
@@ -64,7 +62,7 @@ export const useUpdateLoopStore = defineStore('UpdateLoop', () => {
         } catch (err) {
             console.error(err);
         }
-        workerTimers.setTimeout(() => localMachineLoop(), 1000);
+        setTimeout(() => localMachineLoop(), 1000);
     }
 
     /**

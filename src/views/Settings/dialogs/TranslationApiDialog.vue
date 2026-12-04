@@ -160,7 +160,7 @@
             <DialogFooter>
                 <Button
                     variant="outline"
-                    v-if="form.translationApiType === 'google'"
+                    v-if="isGoogleApi"
                     @click="
                         openExternalLink(
                             'https://translatepress.com/docs/automatic-translation/generate-google-api-key/'
@@ -170,14 +170,14 @@
                 </Button>
                 <Button
                     variant="outline"
-                    v-if="form.translationApiType === 'deepl'"
+                    v-if="isDeepL"
                     @click="
                         openExternalLink('https://support.deepl.com/hc/en-us/articles/360020695820-Authentication-Key')
                     ">
                     {{ t('dialog.translation_api.guide') }}
                 </Button>
                 <TooltipWrapper
-                    v-if="form.translationApiType === 'openai' || form.translationApiType === 'deepl'"
+                    v-if="isOpenAiApi || isDeepL"
                     side="top"
                     :disabled="translationApi"
                     :content="t('dialog.translation_api.test_disabled_tooltip')">
@@ -200,7 +200,7 @@
     import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
     import { Field, FieldContent, FieldGroup, FieldLabel } from '@/components/ui/field';
-    import { reactive, ref, watch } from 'vue';
+    import { computed, reactive, ref, watch } from 'vue';
     import { InputGroupField, InputGroupTextareaField } from '@/components/ui/input-group';
     import { Button } from '@/components/ui/button';
     import { storeToRefs } from 'pinia';
@@ -259,6 +259,10 @@
         translationApiPrompt: '',
         translationApiKey: ''
     });
+
+    const isGoogleApi = computed(() => form.translationApiType === 'google');
+    const isDeepL = computed(() => form.translationApiType === 'deepl');
+    const isOpenAiApi = computed(() => form.translationApiType === 'openai');
 
     const loadFormFromStore = () => {
         form.translationApiType = translationApiType.value || 'google';

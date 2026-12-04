@@ -1961,6 +1961,7 @@ function createWindow() {
         titleBarStyle: 'hiddenInset',
         title: 'VRCX Headless Desktop',
         webPreferences: {
+            backgroundThrottling: false,
             preload: path.join(__dirname, 'preload.js')
         }
     });
@@ -2126,6 +2127,7 @@ function createOverlayWindowOffscreen() {
         webPreferences: {
             partition: 'vrcx-vr-overlay',
             offscreen: true,
+            backgroundThrottling: false,
             preload: path.join(__dirname, 'preload.js')
         }
     });

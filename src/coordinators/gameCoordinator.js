@@ -20,8 +20,6 @@ import { useWorldStore } from '../stores/world';
 
 import configRepository from '../services/config';
 
-import * as workerTimers from 'worker-timers';
-
 /**
  * Runs shared side effects when game running state changes.
  *
@@ -63,7 +61,7 @@ export async function runGameRunningChangedFlow(isGameRunning) {
     gameLogStore.clearNowPlaying();
     gameLogStore.resetNowPlayingProducers();
     vrStore.updateVRLastLocation();
-    workerTimers.setTimeout(() => runCheckVRChatDebugLoggingFlow(), 60000);
+    setTimeout(() => runCheckVRChatDebugLoggingFlow(), 60000);
     updateLoopStore.setNextDiscordUpdate(0);
 }
 
@@ -190,7 +188,7 @@ export function runCheckIfGameCrashedFlow() {
                 return;
             }
             if (attempt < maxAttempts - 1) {
-                workerTimers.setTimeout(() => pollVrcClosedGracefully(attempt + 1), 1000);
+                setTimeout(() => pollVrcClosedGracefully(attempt + 1), 1000);
                 return;
             }
             // check if relaunched less than 2mins ago (prevent crash loop)
@@ -208,7 +206,7 @@ export function runCheckIfGameCrashedFlow() {
                 // wait for game to close before relaunching
                 restartDelay = 2000;
             }
-            workerTimers.setTimeout(() => runRestartCrashedGameFlow(location), restartDelay);
+            setTimeout(() => runRestartCrashedGameFlow(location), restartDelay);
         });
     }
     pollVrcClosedGracefully(0);

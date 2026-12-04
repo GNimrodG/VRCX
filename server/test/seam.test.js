@@ -80,19 +80,6 @@ describe('src/services/webapi.js against the headless shim', () => {
 });
 
 describe('package aliases', () => {
-    it('worker-timers resolves to native timers instead of a Web Worker', async () => {
-        // The real package builds a Worker from a blob URL; `Worker` does not
-        // exist in Node and the failure is deferred to the first call.
-        const workerTimers = await import('worker-timers');
-
-        await expect(
-            new Promise((resolve) => workerTimers.setTimeout(resolve, 1))
-        ).resolves.not.toThrow();
-
-        const handle = workerTimers.setInterval(() => {}, 1000);
-        expect(() => workerTimers.clearInterval(handle)).not.toThrow();
-    });
-
     it('vue-sonner resolves to the logging stub', async () => {
         const { toast } = await import('vue-sonner');
 
