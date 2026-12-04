@@ -40,6 +40,7 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
 - **avtrDB lookups** done server-side with a compliant User-Agent (`AVTRDB_CONTACT`), with readable errors when the provider blocks a request.
 - **Game log as a second notification source**, so notifications still arrive when the VRChat pipeline is down.
 - **Automatic VRChat settings backup**, stored server-side.
+- **Automatic database safety backups**: before `serve` opens `VRCX.sqlite3` and runs migrations, it writes a gzip-compressed copy to `backups/` next to the database and keeps the newest few (`VRCX_DB_BACKUPS`, default 5, `0` disables).
 - **Fork update checker**: Settings shows the upstream VRCX version the fork is based on, and the repository to update from is configurable.
 
 ### Desktop client features

@@ -12,8 +12,10 @@
  * or, from the repo root:  npm run server -- <command>
  */
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 import { mountHeadlessApp } from './app.js';
+import { backupDatabaseBeforeStartup, resolveBackupCount } from './db-backup.js';
 import { migrate, openDatabase, readTargetDatabaseVersion } from './db.js';
 import { buildServerVersion, buildUserAgent, readForkVersion, readVersion } from './globals.js';
 import { installGroupInstanceRelay } from './group-instance-relay.js';
@@ -92,6 +94,11 @@ Transport:
 
 Options:
   --db=PATH            Use this database file instead of the resolved one
+  --db-backups=N       Keep N gzip-compressed startup safety copies of the
+                        database, in a \`backups/\` folder next to it (default 5;
+                        0 disables). The copy is taken by \`serve\` before the
+                        app opens the database, so a bad migration or write
+                        cannot destroy the previous state
   --user=ID            VRChat user id, for per-user table creation
   --create             Allow creating the database if it does not exist
   --force              For \`migrate\`/\`reset-activity-cache\`: run even if
@@ -110,6 +117,9 @@ Options:
 Environment:
   VRCX_DATABASE        Absolute path to VRCX.sqlite3
   VRCX_DATA_DIR        VRCX app data directory
+  VRCX_DB_BACKUPS      Gzip-compressed startup safety copies of the database
+                       to keep (default 5; 0 disables) - see \`backups/\` next
+                       to it
   VRCX_LOG_LEVEL       debug | info | warn | error   (default: info)
   VRCHAT_PASSWORD      Password for a non-interactive login
   VRCHAT_2FA_CODE      Two-factor code for a non-interactive login
@@ -538,6 +548,27 @@ async function main() {
     if (command === 'serve') {
         const tls = resolveTlsOptions(flags);
         const trustProxy = resolveTrustProxy(flags);
+        const databasePath = openOptions.databasePath
+            ? path.resolve(openOptions.databasePath)
+            : resolveDatabasePath().databasePath;
+        // Before `openDatabase`: mounting the app below runs the migration
+        // layer, so this is the last point where the database is untouched.
+        // Skip when another process owns the write lock - copying a live
+        // database can produce a torn file, and this process is about to fail
+        // `acquireLock` anyway.
+        if (isLocked(databasePath).locked) {
+            log.info('Skipping the startup database backup: another process holds the write lock.');
+        } else {
+            try {
+                await backupDatabaseBeforeStartup(databasePath, { keep: resolveBackupCount({ flags }) });
+            } catch (err) {
+                // A failed safety copy must not stop the server from running;
+                // the operator still gets a clear warning.
+                log.warn('Startup database backup failed', {
+                    message: err instanceof Error ? err.message : String(err)
+                });
+            }
+        }
         const handle = await openDatabase({ ...openOptions, create: false });
         try {
             acquireLock(handle.databasePath);

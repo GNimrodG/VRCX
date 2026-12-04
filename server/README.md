@@ -180,6 +180,7 @@ keys and a read-only `/api/v1/*` API, optionally on its own public-only port
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VRCX_DATABASE`           | Absolute path to `VRCX.sqlite3`                                                                                                                                                                                                             |
 | `VRCX_DATA_DIR`           | VRCX app data directory (`/data` in the container)                                                                                                                                                                                          |
+| `VRCX_DB_BACKUPS`         | Startup safety copies of `VRCX.sqlite3` to keep in `backups/` next to it (default `5`; `0` disables). See [Startup database backups](#startup-database-backups)                                                                            |
 | `AVTRDB_CONTACT`          | Your contact (email, Discord or URL), sent in the User-Agent to api.avtrdb.com. Required for avatar-database lookups, see [avtrDB lookups](#avtrdb-avatar-database-lookups)                                                                 |
 | `VRCX_LOG_LEVEL`          | `debug` \| `info` \| `warn` \| `error` (default `info`)                                                                                                                                                                                     |
 | `VRCHAT_PASSWORD`         | Password for a non-interactive `login`                                                                                                                                                                                                      |
@@ -193,6 +194,51 @@ keys and a read-only `/api/v1/*` API, optionally on its own public-only port
 | `VRCX_SERVER_TLS_CERT`    | PEM certificate file, instead of `--tls-cert`                                                                                                                                                                                               |
 | `VRCX_SERVER_TLS_KEY`     | PEM private key file, instead of `--tls-key`                                                                                                                                                                                                |
 | `HTTPS_PROXY`             | Honoured when `NODE_USE_ENV_PROXY=1` (set in the image)                                                                                                                                                                                     |
+
+---
+
+## Startup database backups
+
+`serve` writes a safety copy of `VRCX.sqlite3` **before** it opens the
+database, which is also before the app mounts and runs its migration layer.
+The copies live in a `backups/` folder next to the database file
+(`VRCX.sqlite3` → `backups/VRCX-<timestamp>.sqlite3.gz`) and the newest
+`VRCX_DB_BACKUPS` are kept — default `5`, `0` disables, and
+`--db-backups=N` overrides the env var for one run. A custom
+`VRCX_DATABASE=/srv/foo/VRCX.sqlite3` keeps its copies in
+`/srv/foo/backups/`, not in the app data directory.
+
+Each copy is one consistent, gzip-compressed file: it is taken with SQLite's
+`VACUUM INTO`, which reads through the WAL, so writes that had not been
+checkpointed yet are included. A VRCX database is mostly text, so it usually
+compresses to a small fraction of its size, which is what makes keeping
+several copies cheap. If SQLite cannot read the database at all (corruption),
+the server falls back to compressed raw files — the main database plus a
+`.sqlite3-wal.gz` sidecar when a WAL exists — and logs a warning. Nothing is
+backed up while another `serve`/`pipeline` process holds the write lock, so a
+live database is never copied mid-write.
+
+The folder sits inside the same volume as the database, so the copies survive
+container recreation. They are not copied off the machine: size is capped at
+N compressed copies, and the oldest is deleted only after a new one is safely
+on disk.
+
+To restore, stop the server and decompress a snapshot over the live files.
+Delete `-wal`/`-shm` first — otherwise SQLite replays the old WAL over the
+restored file:
+
+```bash
+docker compose stop
+rm -f vrcx-data/VRCX.sqlite3-wal vrcx-data/VRCX.sqlite3-shm
+gunzip -c vrcx-data/backups/VRCX-2026-12-04T19-30-00-123Z.sqlite3.gz > vrcx-data/VRCX.sqlite3
+# only if the snapshot was a raw-copy fallback with a WAL sidecar:
+test -f vrcx-data/backups/VRCX-2026-12-04T19-30-00-123Z.sqlite3-wal.gz &&
+  gunzip -c vrcx-data/backups/VRCX-2026-12-04T19-30-00-123Z.sqlite3-wal.gz > vrcx-data/VRCX.sqlite3-wal
+docker compose start
+```
+
+For a non-container install, use the database's own directory instead of
+`vrcx-data/`.
 
 ---
 
