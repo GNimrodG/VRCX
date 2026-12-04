@@ -530,9 +530,10 @@ async function ensureSnapshot(userId, { isSelf, rangeDays, forceRefresh = false 
     const job = (async () => {
         const snapshot = await hydrateSnapshot(userId, isSelf);
         // An empty cursor means the last build found no source rows at all;
-        // incrementalRefresh() can't resume from it, so rebuild instead.
+        // incrementalRefresh() can't resume from it, so rebuild instead. Keep a
+        // wider range that is already cached, as expandRange() would.
         if (forceRefresh || !snapshot.sync.updatedAt || !snapshot.sync.sourceLastCreatedAt) {
-            await fullRefresh(snapshot, rangeDays);
+            await fullRefresh(snapshot, Math.max(rangeDays, snapshot.sync.cachedRangeDays || 0));
         } else {
             await incrementalRefresh(snapshot);
             if (rangeDays > snapshot.sync.cachedRangeDays) {

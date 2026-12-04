@@ -94,4 +94,37 @@ describe('useActivityStore', () => {
         const cache = await store.getCache('usr_friend');
         expect(cache.sourceLastCreatedAt).toBe('2026-12-03T21:00:00.000Z');
     });
+
+    test('keeps a wider cached range when rebuilding an empty cursor', async () => {
+        // A user with no events in the viewed range but an older cached range
+        // must not have that range (or its sessions) shrunk by the rebuild.
+        mocks.getActivitySyncStateV2.mockResolvedValue({
+            userId: 'usr_wide',
+            updatedAt: '2026-05-20T07:25:55.197Z',
+            isSelf: false,
+            sourceLastCreatedAt: '',
+            pendingSessionStartAt: null,
+            cachedRangeDays: 90
+        });
+        mocks.getActivitySessionsV2.mockResolvedValue([]);
+        mocks.getActivityBucketCacheV2.mockResolvedValue(null);
+        mocks.getActivitySourceSliceV2.mockResolvedValue([]);
+        mocks.runActivityWorkerTask.mockImplementation(async (task) => {
+            if (task === 'computeSessionsSnapshot') {
+                return { sessions: [], pendingSessionStartAt: null };
+            }
+            return { rawBuckets: [], normalizedBuckets: [], peakDay: '', peakTime: '', filteredEventCount: 0 };
+        });
+        const store = useActivityStore();
+
+        await store.loadActivityView({ userId: 'usr_wide', rangeDays: 30, dayLabels: [] });
+
+        expect(mocks.getActivitySourceSliceV2).toHaveBeenCalledWith({
+            userId: 'usr_wide',
+            isSelf: false,
+            fromDays: 90
+        });
+        const cache = await store.getCache('usr_wide');
+        expect(cache.cachedRangeDays).toBe(90);
+    });
 });
