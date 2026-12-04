@@ -201,11 +201,67 @@ jobs:
                   # build the same files; keep those for a day, not the default.
                   retention-days: ${{ !startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
 
+    # Publishes the same web client bundle `server/Dockerfile` bakes into the
+    # image (`pnpm run prod-web`), as a release asset the *server* itself can
+    # install into a running instance (server/src/web-bundle.js). It has to be
+    # built and uploaded here, before publish-release creates the release:
+    # this repo has "Immutable releases" on, so nothing can be added to a
+    # published release afterwards.
+    build-web:
+        name: Build web client bundle
+        timeout-minutes: 15
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+            - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+
+            - name: Node.js
+              uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+              with:
+                  node-version: lts/*
+                  cache: pnpm
+
+            - uses: ./.github/actions/install-deps
+              with:
+                  cache-name: web-client
+
+            # PLATFORM=web is the browser client served by `serve` -- the same
+            # build server/Dockerfile's `webclient` stage makes.
+            - name: Build the web client (PLATFORM=web)
+              run: pnpm run prod-web
+
+            # `--format=ustar` because server/src/web-bundle.js parses the
+            # archive itself (no zip dependency), and deterministic metadata
+            # so an unchanged bundle produces an identical asset. The name
+            # must keep the `VRCX-Headless-Web_*.tar.gz` shape the server looks
+            # for, and the version must be buildServerVersion()'s output.
+            - name: Package the web client bundle
+              run: |
+                  set -euo pipefail
+                  vrcx=$(cat Version)
+                  fork=$(cat server/VERSION)
+                  version="$(echo "$vrcx" | tr -d '.').$fork"
+                  name="VRCX-Headless-Web_${version}.tar.gz"
+                  mkdir -p dist
+                  tar --format=ustar --sort=name --owner=0 --group=0 \
+                      --numeric-owner --mtime='@0' \
+                      -czf "dist/$name" -C build/html-web .
+                  ls -la dist
+
+            - name: Upload artifact
+              uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+              with:
+                  name: web-client
+                  path: dist/*.tar.gz
+                  # Same reasoning as the desktop legs: only tag runs publish.
+                  retention-days: ${{ !startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+
     publish-release:
         name: Publish release
         timeout-minutes: 10
-        needs: [build]
-        if: ${{ !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+        needs: [build, build-web]
+        if: ${{ !cancelled() && needs.build.result == 'success' && needs.build-web.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -226,6 +282,14 @@ jobs:
                   pattern: desktop-*
                   path: dist
                   merge-multiple: true
+
+            # The web client bundle (see build-web above) is a release asset
+            # too, so a *running* server on this MINOR can install it without
+            # a redeploy -- server/src/web-bundle.js picks it by name.
+            - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+              with:
+                  name: web-client
+                  path: dist
 
             - name: List collected assets
               run: ls -la dist
@@ -333,6 +397,8 @@ jobs:
                       echo "## Platform notes"
                       echo
                       echo "Desktop client (Electron) build for $tag. Self-signed installers for Windows (x64/arm64), unsigned images for Linux (x64/arm64) -- see CLAUDE.md's \"Desktop client OS support\" table for what's actually verified per platform. Windows builds require a system-wide .NET 10 runtime install."
+                      echo
+                      echo "The browser client is also attached as \`VRCX-Headless-Web_*.tar.gz\`. A running server on the same MINOR.PATCH base installs a newer PATCH's bundle automatically -- no restart or redeploy (see \`server/src/web-bundle.js\`)."
                   } > release-notes.md
                   gh release create "$tag" \
                       --title "$tag" \

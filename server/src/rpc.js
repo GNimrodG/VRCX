@@ -35,15 +35,32 @@
  * lockstep with the server it's talking to.
  */
 import { createApiKey, listApiKeys, revokeApiKey, SCOPES } from './api-keys.js';
+import { log } from './log.js';
 import { getUpdateInfo } from './update-release.js';
 import { getStoredUser } from './user-cache.js';
+import { checkForWebBundleUpdate } from './web-bundle.js';
 
 /** @type {Record<string, (handle: import('./db.js').DatabaseHandle, options: { apiEnabled?: boolean }) => any>} */
 const targets = {
     db: (handle) => handle.database,
     config: (handle) => handle.configRepository,
     webapi: () => globalThis.WebApi,
-    update: () => ({ getUpdateInfo }),
+    update: () => ({
+        async getUpdateInfo(options) {
+            // Same trigger as GET /api/update-info, for the Settings page's
+            // manual "Retry" — it bypasses the release cache, so this is also
+            // how an operator forces a web-bundle check without the CLI.
+            const info = await getUpdateInfo(options);
+            void checkForWebBundleUpdate(options).catch((err) => {
+                // A failed bundle install must not fail the version answer
+                // the client actually asked for.
+                log.warn('Web client bundle update failed', {
+                    message: err instanceof Error ? err.message : String(err)
+                });
+            });
+            return info;
+        }
+    }),
     // Persistent user cache (`user-cache.js`): lets a client ask "does the
     // server already know this user?" before spending a VRChat API call.
     usercache: () => ({ get: getStoredUser }),

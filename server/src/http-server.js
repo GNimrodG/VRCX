@@ -43,11 +43,15 @@ import {
 import { log } from './log.js';
 import { pipelineRelay } from './pipeline-relay.js';
 import { handlePublicApi } from './public-api.js';
-import { repoRoot } from './globals.js';
 import { configChangeFrame, normalizeClientId } from './config-sync.js';
 import { dispatchRpc } from './rpc.js';
 import { checkForUpdateSafe } from './update-check.js';
 import { getUpdateInfo } from './update-release.js';
+import {
+    checkForWebBundleUpdate,
+    getWebClientRoots,
+    readInstalledWebBundle
+} from './web-bundle.js';
 import {
     generateTotpSecret,
     totpProvisioningUri,
@@ -55,8 +59,6 @@ import {
 } from './totp.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB — generous for an RPC call, not for abuse
-
-const WEB_CLIENT_DIR = path.join(repoRoot, 'build', 'html-web');
 
 const CONTENT_TYPES = {
     '.html': 'text/html;charset=utf-8',
@@ -71,44 +73,89 @@ const CONTENT_TYPES = {
 };
 
 /**
- * Serves `npm run prod-web`'s output, with an SPA fallback to `index.html`
- * for any path that isn't a real file under `WEB_CLIENT_DIR` — client-side
- * routes like `/user/usr_...` have no matching file on disk, only the
- * bundle's own router (`src/plugins/router.js`, real and unaliased) knows
- * about them.
+ * `Cache-Control` for a served file. Vite puts a content hash in every chunk
+ * name, so those can be cached forever; everything else (index.html above
+ * all) must be revalidated — otherwise a swapped-in web bundle wouldn't be
+ * seen until the browser's heuristic cache happened to expire.
+ * @param {string} filePath
+ * @returns {string}
+ */
+function cacheControlFor(filePath) {
+    return /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/.test(path.basename(filePath))
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache';
+}
+
+/**
+ * Resolves a web-client request to a file, searching the installed bundle,
+ * the previous one, then the copy baked into the image (see web-bundle.js).
+ * Exported so it can be tested without standing up a server; the roots are
+ * the only injection point it needs.
+ *
+ * @param {string[]} roots
+ * @param {string} pathname
+ * @returns {{ filePath: string, contentType: string, cacheControl: string } | null}
+ */
+export function resolveWebClientFile(roots, pathname) {
+    for (const root of roots) {
+        // path.resolve treats a leading '/' as "discard everything before it",
+        // and `..` segments can walk back out past the root either way —
+        // neither join() nor resolve() is a sandbox by itself. The actual
+        // guard is the prefix check below, against the *resolved* path.
+        const candidate = path.resolve(root, `.${pathname}`);
+        if (candidate === root || !candidate.startsWith(root + path.sep)) {
+            continue;
+        }
+        try {
+            if (!statSync(candidate).isFile()) {
+                continue;
+            }
+        } catch {
+            continue;
+        }
+        return {
+            filePath: candidate,
+            contentType:
+                CONTENT_TYPES[path.extname(candidate)] ?? 'application/octet-stream',
+            cacheControl: cacheControlFor(candidate)
+        };
+    }
+
+    // SPA fallback: client-side routes like `/user/usr_...` have no matching
+    // file on disk, only the bundle's own router (`src/plugins/router.js`,
+    // real and unaliased) knows about them.
+    for (const root of roots) {
+        const index = path.join(root, 'index.html');
+        if (existsSync(index)) {
+            return {
+                filePath: index,
+                contentType: CONTENT_TYPES['.html'],
+                cacheControl: 'no-cache'
+            };
+        }
+    }
+    return null;
+}
+
+/**
+ * Serves `npm run prod-web`'s output, or a bundle installed later by
+ * `web-bundle.js`, with an SPA fallback to `index.html`.
  *
  * @param {http.IncomingMessage} req
  * @param {http.ServerResponse} res
  * @returns {boolean} whether this request was handled
  */
 function serveWebClient(req, res) {
-    if (!existsSync(WEB_CLIENT_DIR)) {
-        return false;
-    }
     const url = new URL(req.url, 'http://localhost');
-    // path.resolve treats a leading '/' as "discard everything before it",
-    // and `..` segments can walk back out past WEB_CLIENT_DIR either way —
-    // neither join() nor resolve() is a sandbox by itself. The actual guard
-    // is the prefix check below, against the *resolved* path.
-    let filePath = path.resolve(WEB_CLIENT_DIR, `.${url.pathname}`);
-    if (
-        filePath !== WEB_CLIENT_DIR &&
-        !filePath.startsWith(WEB_CLIENT_DIR + path.sep)
-    ) {
+    const file = resolveWebClientFile(getWebClientRoots(), url.pathname);
+    if (!file) {
         return false;
     }
-
-    if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
-        filePath = path.join(WEB_CLIENT_DIR, 'index.html');
-        if (!existsSync(filePath)) {
-            return false;
-        }
-    }
-
-    const contentType =
-        CONTENT_TYPES[path.extname(filePath)] ?? 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': contentType });
-    createReadStream(filePath).pipe(res);
+    res.writeHead(200, {
+        'Content-Type': file.contentType,
+        'Cache-Control': file.cacheControl
+    });
+    createReadStream(file.filePath).pipe(res);
     return true;
 }
 
@@ -789,7 +836,17 @@ async function handleRequest(handle, req, res, secure, options = {}) {
     // GitHub's already-public release metadata for that exact tag.
     if (req.method === 'GET' && url.pathname === '/api/update-info') {
         try {
-            sendJson(res, 200, await getUpdateInfo());
+            const info = await getUpdateInfo();
+            // Fire and forget: every desktop client launch/server switch hits
+            // this route, which is the event the web-bundle updater runs on
+            // (there is no timer). The lookup above is cached for 30 minutes,
+            // so a "nothing newer" answer costs no extra GitHub API call.
+            void checkForWebBundleUpdate().catch((err) => {
+                log.warn('Web client bundle update failed', {
+                    message: err instanceof Error ? err.message : String(err)
+                });
+            });
+            sendJson(res, 200, { ...info, webClient: readInstalledWebBundle() });
         } catch (err) {
             // e.g. an invalid VRCX_UPDATE_REPO / saved repo — report it,
             // don't silently check somewhere else.

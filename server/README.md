@@ -81,7 +81,17 @@ The Windows and Linux desktop clients update themselves automatically, but only 
 
 "Under that server's own MINOR" matters because PATCH releases are client-only by definition — the server never needed a code change or a redeploy to produce one, so the running server's own PATCH can genuinely lag behind the newest one published. The client isn't held back by that: it's offered the newest PATCH under the server's MINOR even if the server itself is still reporting an older PATCH. A MINOR mismatch is different — that always means the server container itself was rebuilt, and is still the trigger for the client to move onto a whole new release line.
 
-That means **the server never updates itself** — updating it (i.e. bumping MINOR) is always a manual step, same as any other container here: bump the image tag (`docker compose pull` + recreate, e.g. via `docker compose up -d` or your own restart tooling) to whichever floating tag you track (`20260718`, `20260718.1`, or a pinned `20260718.1.0`). Once the container comes back up on the new version, any desktop client connected to it will catch up on its own the next time it reconnects. A client with no server connection, or connected to a server whose MINOR hasn't changed, just picks up newer PATCH releases on its own without anyone touching the server at all.
+That means **the server's own code never updates itself** — updating it (i.e. bumping MINOR) is always a manual step, same as any other container here: bump the image tag (`docker compose pull` + recreate, e.g. via `docker compose up -d` or your own restart tooling) to whichever floating tag you track (`20260718`, `20260718.1`, or a pinned `20260718.1.0`). Once the container comes back up on the new version, any desktop client connected to it will catch up on its own the next time it reconnects. A client with no server connection, or connected to a server whose MINOR hasn't changed, just picks up newer PATCH releases on its own without anyone touching the server at all.
+
+### Web client auto-updates
+
+The browser client is the one exception, and it needs no restart either. The same PATCH logic applies: when a desktop client checks for updates (`GET /api/update-info`, also used by Settings → Fork Update → Retry), and once at `serve` startup, the server looks at the newest release under its own MINOR and — if it is newer than what is installed — downloads that release's `VRCX-Headless-Web_<version>.tar.gz` asset, verifies its SHA-256 digest, and swaps it into `<VRCX_DATA_DIR>/web-client/`.
+
+`serve` serves from that directory when a bundle is installed (falling back to the `build/html-web` baked into the image), resolving the file per request, so the next page load in the browser gets the new client — no restart, no redeploy, no browser cache to clear (`index.html` is sent `no-cache`, hashed chunks immutable). The previous bundle is kept alongside it so a browser that loaded the old page a moment before the swap can still fetch its old chunks. In Docker the directory is on `/data`, so an installed bundle also survives a container restart; a fresh volume just installs again on the next check.
+
+- Only releases under the server's own MINOR are installed (a MINOR still means "redeploy me"), and nothing is ever installed without a `sha256:` digest from GitHub, or over an already-installed newer bundle.
+- `VRCX_WEB_BUNDLE_UPDATE=0` disables the automatic path; `pnpm run server -- update-web-bundle [--force]` runs it by hand (it works regardless of that variable).
+- The check is event-driven, not polled: it reuses the existing update-check call and its 30-minute cache.
 
 ---
 
@@ -111,6 +121,7 @@ pnpm run server -- login
 | `reset-activity-cache [--force]`           | Wipes the cached Activity/Overlap tables; they rebuild from the game log and feed. Refuses while `serve`/`pipeline` hold the write lock                                                 |
 | `dedupe-group-changes [--apply] [--force]` | Removes duplicate `groupChange` notifications (same group and message within 10s). Dry run unless `--apply`, which writes a `.pre-dedupe-<timestamp>.bak` copy first                    |
 | `check-update [--force] [--json]`          | Checks GitHub for a newer upstream VRCX release and whether this fork has a matching one. Exits 1 when a sync is needed and no fork release exists yet; `--force` bypasses the 6h cache |
+| `update-web-bundle [--force]`              | Installs the newest PATCH release's web client bundle into the data directory; `serve` serves it from the next page load on. Normally automatic, `--force` bypasses the 30-minute cache |
 | `login`                                    | Logs in to VRChat, prompting for credentials and 2FA                                                                                                                                    |
 | `whoami`                                   | Shows the logged-in account                                                                                                                                                             |
 | `logout`                                   | Clears the session (keeps saved credentials)                                                                                                                                            |
@@ -124,7 +135,7 @@ Options: `--db=PATH`, `--user=ID`, `--create`, `--force`, `--apply`, `--json`, `
 
 `serve` requires a VRChat login to relay pipeline events over `/api/stream`, but not for `/api/rpc` — `database`/`configRepository` access works without one. It logs a warning and continues if there's no saved session, rather than refusing to start.
 
-If `pnpm run prod-web` has been built (`build/html-web`), `serve` also serves it as the static web client at `/` — same-origin, so the browser never needs CORS. Without a build there, `serve` still works as an API-only server (`/api/*` and `/api/stream`).
+If `pnpm run prod-web` has been built (`build/html-web`), `serve` also serves it as the static web client at `/` — same-origin, so the browser never needs CORS. Without a build there, `serve` still works as an API-only server (`/api/*` and `/api/stream`). When one has been installed by the updater (see [Web client auto-updates](#web-client-auto-updates)), `<VRCX_DATA_DIR>/web-client/` is served instead, with the built copy as the fallback.
 
 Looking for the Electron desktop client instead? See [`client-desktop/README.md`](../client-desktop/README.md) for how to build and connect it to a `serve` instance.
 
@@ -189,7 +200,8 @@ keys and a read-only `/api/v1/*` API, optionally on its own public-only port
 | `VRCX_SERVER_TOTP_SECRET` | Base32 TOTP secret for `serve`, instead of running `setup-totp`                                                                                                                                                                             |
 | `VRCX_SERVER_HOST`        | HTTP/WS bind address (default `0.0.0.0`)                                                                                                                                                                                                    |
 | `VRCX_SERVER_PORT`        | HTTP/WS bind port (default `9000`)                                                                                                                                                                                                          |
-| `VRCX_UPDATE_REPO`        | GitHub repo (`owner/name` or URL) desktop clients fetch updates from (default `WentTheFox/VRCX-Headless`); forces and locks it — the desktop client's Settings → Fork Update repo field is otherwise shared via the server config           |
+| `VRCX_UPDATE_REPO`        | GitHub repo (`owner/name` or URL) desktop clients fetch updates from (default `WentTheFox/VRCX-Headless`); forces and locks it - the desktop client's Settings → Fork Update repo field is otherwise shared via the server config           |
+| `VRCX_WEB_BUNDLE_UPDATE`  | `0` disables the automatic web client bundle update (default: on). See [Web client auto-updates](#web-client-auto-updates)                                                                                                                 |
 | `GITHUB_TOKEN`            | Optional GitHub API token for `check-update` and the desktop updater's release lookup (`GH_TOKEN` also works); lifts the anonymous 60/hour rate limit to 5000/hour                                                                          |
 | `VRCX_SERVER_TLS_CERT`    | PEM certificate file, instead of `--tls-cert`                                                                                                                                                                                               |
 | `VRCX_SERVER_TLS_KEY`     | PEM private key file, instead of `--tls-key`                                                                                                                                                                                                |

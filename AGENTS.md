@@ -79,6 +79,7 @@ For host-OS checks use `src/shared/utils/hostOs.js` (`isHostWindows()`/`isHostLi
 | VRChat pipeline WebSocket | **server** | Frames re-broadcast to clients verbatim |
 | Polling daemon (`updateLoop`) | **server** | Runs once, not once per client |
 | Settings (`configRepository`) | **server** | Shared across devices; small device-local allowlist |
+| Served web client bundle | **server**, installed at runtime | `server/src/web-bundle.js` pulls a newer PATCH's bundle from the release assets; the image's `build/html-web` is the fallback (see §9) |
 | Rendering, dialogs, search, dashboards | **client** | |
 | Game log tailing, VR overlay, Discord RPC, registry, screenshots, game launch | **desktop client** | Machine-local capabilities, provided to the server over the agent channel |
 | `VRCXStorage` (`VRCX.json`) | **desktop client** | Genuinely machine-local (window geometry etc.) |

@@ -38,6 +38,7 @@ import {
 import { generateTotpSecret, totpProvisioningUri, verifyTotpCode } from './totp.js';
 import { checkForUpdate } from './update-check.js';
 import { assertUpdateRepoEnv } from './update-release.js';
+import { checkForWebBundleUpdate } from './web-bundle.js';
 import { installWebApi } from './webapi-init.js';
 import { userRequest } from '../../src/api';
 
@@ -79,6 +80,12 @@ Database:
                         Exits 1 specifically when a sync is needed and no
                         fork release exists for it yet (not an error) —
                         --force bypasses the 6h cache
+  update-web-bundle [--force]
+                        Download the newest PATCH release's web client bundle
+                        into the data directory and serve it from there. No
+                        restart needed: \`serve\` picks it up on the next page
+                        load. Normally happens automatically on a client's
+                        update check; --force bypasses the 30-minute cache
 
 VRChat session:
   login                Log in to VRChat (prompts for credentials and 2FA)
@@ -133,6 +140,9 @@ Environment:
   VRCX_SERVER_HOST     HTTP/WS bind address                (default: 0.0.0.0)
   VRCX_SERVER_PORT     HTTP/WS bind port                   (default: 9000)
   VRCX_UPDATE_REPO     GitHub repo clients update from; locks the setting
+  VRCX_WEB_BUNDLE_UPDATE
+                       0 disables the automatic web client bundle update
+                       (default: on); \`update-web-bundle\` still works
   VRCX_SERVER_TLS_CERT PEM certificate file, instead of --tls-cert
   VRCX_SERVER_TLS_KEY  PEM private key file, instead of --tls-key
   VRCX_SERVER_TRUST_PROXY
@@ -438,6 +448,23 @@ async function main() {
         return result.vrcxUpdateAvailable && !result.forkReleaseAvailable ? 1 : 0;
     }
 
+    if (command === 'update-web-bundle') {
+        // Same config path as `serve`'s automatic check (it reads the shared
+        // VRCX_forkUpdateRepo setting when VRCX_UPDATE_REPO is unset), so the
+        // database has to be open.
+        const handle = await openDatabase({ ...openOptions, create: false });
+        try {
+            const result = await checkForWebBundleUpdate({
+                force: flags.force === true,
+                manual: true
+            });
+            console.log(JSON.stringify(result, null, 4));
+            return 0;
+        } finally {
+            handle.close();
+        }
+    }
+
     if (command === 'login') {
         const handle = await openDatabase({ ...openOptions, create: false });
         try {
@@ -681,6 +708,14 @@ async function main() {
 
             markReady();
             console.log(`Serving on ${useHttps ? 'https' : 'http'}://${host}:${port}. Press Ctrl-C to stop.`);
+
+            // One check at boot; after that the desktop clients' own update
+            // checks drive this (see web-bundle.js — deliberately no timer).
+            void checkForWebBundleUpdate().catch((err) => {
+                log.warn('Web client bundle update failed', {
+                    message: err instanceof Error ? err.message : String(err)
+                });
+            });
         } catch (err) {
             markFailed(err);
             handle.close();
