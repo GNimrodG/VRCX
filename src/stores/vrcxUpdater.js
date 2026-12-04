@@ -11,8 +11,6 @@ import { isHostLinux } from '../shared/utils/hostOs.js';
 
 import configRepository from '../services/config';
 
-import * as workerTimers from 'worker-timers';
-
 const emptyWhatsNewDialog = () => ({
     visible: false,
     titleKey: '',
@@ -759,7 +757,7 @@ export const useVRCXUpdaterStore = defineStore('VRCXUpdater', () => {
     async function downloadFileProgress() {
         updateProgress.value = await AppApi.CheckUpdateProgress();
         if (updateInProgress.value) {
-            workerTimers.setTimeout(() => downloadFileProgress(), 150);
+            setTimeout(() => downloadFileProgress(), 150);
         }
     }
     function installVRCXUpdate() {

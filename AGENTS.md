@@ -166,7 +166,6 @@ Missing entirely, all polyfilled in `server/src/globals.js` unless noted:
 | Missing | Where it bites | Handling |
 |---|---|---|
 | `CloseEvent` | `websocket.js:118` reconnect | see §3.2 |
-| `Worker` | `worker-timers` builds its timer from a blob-URL Worker — fails on first call, not import | `packageAliases` → `server/src/shims/worker-timers.js` |
 | `navigator.onLine` | `authAutoLoginCoordinator.js:14` → falsy → permanent "you're offline" | inject `() => true` |
 | `speechSynthesis` | `settings/notifications.js` TTS | stub (`getVoices`/`cancel`/`speak`) — stays a stub permanently, see §9 |
 | `AppApi` | ~81 methods, bare global across `src/**` | `Proxy` (`installAppApiPolyfill`) — logged no-op for anything unlisted; `GetVersion()` returns the real `VERSION` |
@@ -218,7 +217,6 @@ The modules where the split happens. On an upstream merge, these are what to ins
 | `src/localization/index.js` | `server/src/shims/localization.js` | `import.meta.glob(...)`; `languageCodes` re-exported for real from the Vite-free `./locales.js` |
 | `src/shared/utils/appActions.js` | `server/src/shims/app-actions.js` | UI actions (confirm dialog, clipboard, `<a download>`); the other ~31 files in that barrel are real, unaliased business logic |
 | `src/shared/utils/base/ui.js` | `server/src/shims/base-ui.js` | Theme/font/CSS DOM mutation; `HueToHex`/`HSVtoRGB`/`getThemeMode` reimplemented for real |
-| `worker-timers` *(package)* | `server/src/shims/worker-timers.js` | Schedules through a blob-URL Worker, which doesn't exist in Node; plain timers are correct here |
 | `vue-sonner` *(package)* | `server/src/shims/toast.js` | Toast calls throughout `request.js`/`websocket.js`/13 coordinators → structured log lines |
 | `noty` *(package)* | `server/src/shims/noty.js` | Login/logout greeting; runs `document.addEventListener` at module load, so it must be a package alias, not a deferred-call shim |
 | `src/shared/utils/clock.js` *(new file, fork-added)* | `server/src/shims/clock.js` | `src/stores/activity.js`'s "now" for a still-open self activity session. Live clients correctly bound it just by existing (the computation only runs while they're open); bounded to desktop-agent connectivity server-side instead — see the shim's own doc comment and this row's sibling entry in the patch inventory (§5) for the "100% overlap with a 24/7 server" bug this fixes |
@@ -284,7 +282,7 @@ These break the split *without* producing a merge conflict. Check every one.
 - [ ] **Vite `define` block changed?** New compile-time globals need `server/src/globals.js` *and* `server/vitest.config.js`.
 - [ ] **New browser-only imports in the data layer?** `grep -rn "^import" src/services/database/ src/services/config.js src/services/sqlite.js` — anything beyond `../sqlite.js`, `../database`, and the aliased modules needs a decision.
 - [ ] **New `window.AppApi` methods used from stores/views?** Need a `client-web/shims/app-api.js` entry or the web client throws at runtime.
-- [ ] **New `worker-timers`/`speechSynthesis`/`window.crypto` usage** in modules the server imports.
+- [ ] **New `speechSynthesis`/`window.crypto` usage** in modules the server imports.
 - [ ] **Did upstream restyle the "current instance" card?** `git diff main..upstream/master -- src/components/dialogs/UserDialog/UserDialogInfoTab.vue src/components/InstanceUserList.vue src/components/InstanceInfo.vue src/components/InstanceActionBar.vue`. The card's layout lives in `src/components/InstanceCard.vue`, shared by the profile tab and the Current Instance page; port any upstream change to the card into that file (the tab must keep rendering `<InstanceCard>`). `src/components/__tests__/instanceCardDrift.test.js` fails if a merge re-inlines it. Found live (2026-11-30): the page used to hold a hand-copied layout, so a sync that restyled the profile card changed nothing on the page and conflicted with nothing.
 - [ ] **New `LINUX`/`isLinux` checks?** `git diff main..upstream/master -G'\bLINUX\b' -- src/`. For each, decide whether it means "Electron shell" (fine as is) or "host OS" (needs `hostOs.js` — see §1's "Build flags are not OS flags").
 - [ ] **`handlePipeline` gained event types?** New cases must be forwarded on the client stream.

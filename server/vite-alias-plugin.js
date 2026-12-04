@@ -47,7 +47,7 @@ function resolveLikeVite(basePath) {
  *   `aliasMapSource`) since the two maps key differently — repo-relative
  *   path vs. exact package name. Defaults to the server's own
  *   `packageAliases`; phase 4's client-web caller passes `{}` — a real
- *   browser needs none of `worker-timers`/`vue-sonner`/`noty` replaced,
+ *   browser needs none of `vue-sonner`/`noty` replaced,
  *   only Node does (found live: reusing this plugin unparameterized
  *   silently pulled `vue-sonner` in as the server's headless toast stub,
  *   which doesn't export the real `Toaster` component the client needs).

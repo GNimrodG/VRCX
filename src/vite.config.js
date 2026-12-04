@@ -38,6 +38,28 @@ function remixiconWoff2Only() {
 }
 
 /**
+ * Load inline workers from data URLs, Chromium 154+ blocks blob workers on file://vrcx.
+ *
+ * @returns {import('vite').Plugin}
+ */
+function inlineWorkersAsDataUrl() {
+    const createBlobUrl = 'objURL = blob && (self.URL || self.webkitURL).createObjectURL(blob);';
+
+    return {
+        name: 'inline-workers-as-data-url',
+        apply: 'build',
+        enforce: 'post',
+        transform(code, id) {
+            if (!/[?&]worker\b/.test(id) || !/[?&]inline\b/.test(id)) return;
+            if (!code.includes(createBlobUrl)) {
+                this.error(`Vite inline worker template changed: ${id}`);
+            }
+            return { code: code.replace(createBlobUrl, ''), map: null };
+        }
+    };
+}
+
+/**
  * @param {string | undefined} assetId
  */
 function getAssetLanguage(assetId) {
@@ -136,7 +158,7 @@ export default defineConfig(({ mode }) => {
             // client-side seams (client-web/aliases.js), same mechanism the
             // server's Vitest config already uses (server/vite-alias-plugin.js).
             // Second arg {} : none of the server's package aliases apply —
-            // worker-timers/vue-sonner/noty all work fine in a real
+            // vue-sonner/noty all work fine in a real
             // browser, unlike headless Node (see the plugin's own doc
             // comment for how this was found). Phase 5 reuses the same
             // plugin a third time for the Electron/Linux build
@@ -146,6 +168,7 @@ export default defineConfig(({ mode }) => {
             isWeb && headlessAliasPlugin(clientWebAliases, {}),
             isLinuxDesktop && headlessAliasPlugin(clientDesktopAliases, {}),
             remixiconWoff2Only(),
+            inlineWorkersAsDataUrl(),
             vue(),
             vueJsx({
                 tsTransform: 'built-in'
