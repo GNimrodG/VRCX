@@ -285,8 +285,16 @@ async function sendNewSession(handle, res, secure, includeToken) {
  *   set — trusting it unconditionally would let anyone who can reach the
  *   listener directly (bypassing the proxy) claim their own plain-HTTP
  *   request was secure.
+ * @param {Promise<void>} [options.ready] Resolves once the database is open
+ *   and the app is mounted. When given, the listener may start earlier
+ *   (`serve` does, so clients connect during the startup database backup
+ *   instead of being refused) and every request/upgrade waits for this
+ *   promise before touching `handle`. Rejection answers waiting requests
+ *   with 503.
  */
 export async function createHttpServer(handle, options = {}) {
+    /** @type {Promise<void> | null} */
+    const ready = options.ready ?? null;
     // Unlike phase 3's original password-auth design, an unconfigured
     // server is allowed to start: /api/totp/setup and /api/totp/confirm
     // are exactly what let the browser itself complete first-run
@@ -295,10 +303,18 @@ export async function createHttpServer(handle, options = {}) {
     // or (per the one-shot refusal both routes already enforce) fails
     // outright once a secret exists. Every *other* route needs a valid
     // session, which is simply unreachable until enrollment finishes.
-    if (!(await hasServerTotp(handle))) {
-        log.warn(
-            'No TOTP secret configured yet — open the web client to finish enrollment, or run `setup-totp` / set VRCX_SERVER_TOTP_SECRET.'
-        );
+    const warnIfNoTotp = async () => {
+        if (!(await hasServerTotp(handle))) {
+            log.warn(
+                'No TOTP secret configured yet — open the web client to finish enrollment, or run `setup-totp` / set VRCX_SERVER_TOTP_SECRET.'
+            );
+        }
+    };
+    if (ready) {
+        // The database may not be open yet; check once it is.
+        ready.then(warnIfNoTotp, () => {});
+    } else {
+        await warnIfNoTotp();
     }
 
     const useHttps = Boolean(options.tls);
@@ -325,13 +341,50 @@ export async function createHttpServer(handle, options = {}) {
             }
         }
     };
-    const requestListener = (req, res) => {
+    // Until `ready` resolves, requests are accepted and held. `serve` starts
+    // this listener before it opens the database, so a client connecting
+    // during the startup backup waits for it instead of getting
+    // ECONNREFUSED. Headers are already parsed here; the body stays buffered
+    // on the socket, so the client's own timeout is the only limit.
+    /** @type {'pending' | 'ready' | 'failed'} */
+    let gateState = ready ? 'pending' : 'ready';
+    if (ready) {
+        ready.then(
+            () => {
+                gateState = 'ready';
+            },
+            () => {
+                gateState = 'failed';
+            }
+        );
+    }
+    const dispatch = (req, res) => {
+        // The client may have given up while the request was held.
+        if (req.destroyed || res.writableEnded) {
+            return;
+        }
         handleRequest(handle, req, res, isSecureRequest(req), requestOptions).catch((err) => {
             log.error('HTTP request handler error', { message: err.message });
             if (!res.headersSent) {
                 sendJson(res, 500, { ok: false, error: 'Internal error' });
             }
         });
+    };
+    const requestListener = (req, res) => {
+        if (gateState === 'ready') {
+            dispatch(req, res);
+        } else if (gateState === 'failed') {
+            sendJson(res, 503, { ok: false, error: 'Server failed to start' });
+        } else {
+            ready.then(
+                () => dispatch(req, res),
+                () => {
+                    if (!res.headersSent && !res.writableEnded) {
+                        sendJson(res, 503, { ok: false, error: 'Server failed to start' });
+                    }
+                }
+            );
+        }
     };
     const server = useHttps
         ? https.createServer(
@@ -378,7 +431,7 @@ export async function createHttpServer(handle, options = {}) {
         }
     });
 
-    server.on('upgrade', (req, socket, head) => {
+    const dispatchUpgrade = (req, socket, head) => {
         handleUpgrade(req, socket, head).catch((err) => {
             log.error('WS upgrade handler error', { message: err.message });
             try {
@@ -387,6 +440,29 @@ export async function createHttpServer(handle, options = {}) {
                 // already closed/closing
             }
         });
+    };
+    server.on('upgrade', (req, socket, head) => {
+        if (gateState === 'ready') {
+            dispatchUpgrade(req, socket, head);
+            return;
+        }
+        if (gateState === 'failed') {
+            socket.destroy();
+            return;
+        }
+        // Pause the raw socket so the handshake bytes stay put until the
+        // database is open; `ws` then completes it exactly as usual.
+        socket.pause();
+        ready.then(
+            () => {
+                if (socket.destroyed) {
+                    return;
+                }
+                socket.resume();
+                dispatchUpgrade(req, socket, head);
+            },
+            () => socket.destroy()
+        );
     });
 
     /**

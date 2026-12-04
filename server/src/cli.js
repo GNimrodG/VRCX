@@ -11,7 +11,7 @@
  * node --import ./server/register-hooks.mjs server/src/cli.js <command>
  * or, from the repo root:  npm run server -- <command>
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { mountHeadlessApp } from './app.js';
@@ -551,14 +551,88 @@ async function main() {
         const databasePath = openOptions.databasePath
             ? path.resolve(openOptions.databasePath)
             : resolveDatabasePath().databasePath;
-        // Before `openDatabase`: mounting the app below runs the migration
-        // layer, so this is the last point where the database is untouched.
-        // Skip when another process owns the write lock - copying a live
-        // database can produce a torn file, and this process is about to fail
-        // `acquireLock` anyway.
-        if (isLocked(databasePath).locked) {
-            log.info('Skipping the startup database backup: another process holds the write lock.');
-        } else {
+
+        // `serve` never creates a database, and the lockfile can't be written
+        // into a directory that does not exist either. Let `openDatabase()`
+        // produce its usual "No VRCX database at ..." error first, so a fresh
+        // install still gets that instead of an ENOENT from the lock.
+        if (!existsSync(databasePath)) {
+            await openDatabase({ ...openOptions, create: false });
+        }
+
+        // Hold the write lock before the backup *and* before the listener:
+        // no other `serve`/`pipeline` can write while the snapshot is taken,
+        // and a second instance fails here instead of after binding the port.
+        acquireLock(databasePath);
+        installLockReleaseOnExit(databasePath);
+
+        // Filled in by `openDatabase()` below. The HTTP listener starts
+        // before that (and before the startup backup) so a client connecting
+        // during the backup waits for the database instead of getting
+        // ECONNREFUSED; the gate in `createHttpServer` holds its requests
+        // until `markReady()`.
+        /** @type {import('./db.js').DatabaseHandle} */
+        const handle = {
+            databasePath,
+            sqlite: /** @type {any} */ (null),
+            database: /** @type {any} */ (null),
+            dbVars: /** @type {any} */ (null),
+            configRepository: /** @type {any} */ (null),
+            close: () => {}
+        };
+        /** @type {Awaited<ReturnType<typeof bootstrapSession>>['stores'] | null} */
+        let stores = null;
+
+        /** @type {(value?: any) => void} */
+        let markReady;
+        /** @type {(reason?: any) => void} */
+        let markFailed;
+        const ready = new Promise((resolve, reject) => {
+            markReady = resolve;
+            markFailed = reject;
+        });
+        // `main()`'s catch reports startup failures; this only keeps the
+        // gate's promise from also producing an unhandled rejection.
+        ready.catch(() => {});
+
+        /** @type {import('node:http').Server} */
+        let server;
+        /** @type {() => number} */
+        let streamClientCount;
+        /** @type {(force?: boolean) => void} */
+        let closeSockets;
+        /** @type {boolean} */
+        let useHttps;
+
+        try {
+            ({ server, streamClientCount, closeSockets, useHttps } = await createHttpServer(handle, {
+                tls,
+                trustProxy,
+                apiEnabled: isApiEnabled(),
+                ready,
+                getCurrentUser: () => stores?.user.currentUser,
+                getCachedUser: (id) => stores?.user.cachedUsers.get(id),
+                fetchUser: (id) =>
+                    stores?.user.currentUser?.id
+                        ? userRequest.getUser({ userId: id }).then((args) => args.ref)
+                        : Promise.resolve(null),
+                getFriends: () => (stores ? [...stores.friend.friends.values()] : []),
+                getNote: (id) => stores?.user.state.notes.get(id)
+            }));
+            assertUpdateRepoEnv();
+            const host = process.env.VRCX_SERVER_HOST || '0.0.0.0';
+            const port = Number(process.env.VRCX_SERVER_PORT) || 9000;
+
+            await new Promise((resolve, reject) => {
+                server.once('error', reject);
+                server.listen(port, host, resolve);
+            });
+            console.log(
+                `Listening on ${useHttps ? 'https' : 'http'}://${host}:${port}; requests wait for the database.`
+            );
+
+            // Before `openDatabase`: mounting the app below runs the migration
+            // layer, so this is the last point where the database is untouched.
             try {
                 await backupDatabaseBeforeStartup(databasePath, { keep: resolveBackupCount({ flags }) });
             } catch (err) {
@@ -568,69 +642,51 @@ async function main() {
                     message: err instanceof Error ? err.message : String(err)
                 });
             }
-        }
-        const handle = await openDatabase({ ...openOptions, create: false });
-        try {
-            acquireLock(handle.databasePath);
+
+            Object.assign(handle, await openDatabase({ ...openOptions, create: false }));
+            const bootstrapped = await bootstrapSession(handle);
+            stores = bootstrapped.stores;
+            installGroupInstanceRelay(globalThis.WebApi);
+
+            // Must be attached *before* restoreSession(): the login can succeed
+            // and the app then log itself out while we wait for the pipeline
+            // below (found live 2026-11-05: a connect timeout on
+            // auth/user/friends during boot). Attached after that await, the
+            // supervisor saw isLoggedIn already false, remembered no user and
+            // never armed, and the boot retry loop is skipped when the login
+            // itself succeeded, so nothing ever retried. Watching from the start
+            // sees the false -> true -> false transitions.
+            superviseSession(stores, handle);
+
+            const user = await restoreSession(stores).catch(() => null);
+            if (user?.id) {
+                await waitForPipelineConnected().catch((err) => {
+                    log.warn('Pipeline did not connect', { message: err.message });
+                });
+                stores.updateLoop.updateLoop();
+            } else {
+                log.warn('Not logged in to VRChat; serving db/config RPC only. Run `login` for the pipeline stream.');
+                // A failed restoreSession() above is a one-shot attempt — this
+                // keeps trying in the background so a transient boot-time
+                // failure (VRChat/the network not ready yet, most likely on an
+                // auto-restarting container) doesn't require a second manual
+                // restart to recover from. No-ops on its own if there was
+                // never a saved session to restore.
+                scheduleSessionRestoreRetries(stores, handle).catch((err) => {
+                    log.error('Failed to schedule session-restore retries', {
+                        message: err.message
+                    });
+                });
+            }
+
+            markReady();
+            console.log(`Serving on ${useHttps ? 'https' : 'http'}://${host}:${port}. Press Ctrl-C to stop.`);
         } catch (err) {
+            markFailed(err);
             handle.close();
+            releaseLock(databasePath);
             throw err;
         }
-        installLockReleaseOnExit(handle.databasePath);
-        const { stores } = await bootstrapSession(handle);
-        installGroupInstanceRelay(globalThis.WebApi);
-
-        // Must be attached *before* restoreSession(): the login can succeed
-        // and the app then log itself out while we wait for the pipeline
-        // below (found live 2026-11-05: a connect timeout on
-        // auth/user/friends during boot). Attached after that await, the
-        // supervisor saw isLoggedIn already false, remembered no user and
-        // never armed, and the boot retry loop is skipped when the login
-        // itself succeeded, so nothing ever retried. Watching from the start
-        // sees the false -> true -> false transitions.
-        superviseSession(stores, handle);
-
-        const user = await restoreSession(stores).catch(() => null);
-        if (user?.id) {
-            await waitForPipelineConnected().catch((err) => {
-                log.warn('Pipeline did not connect', { message: err.message });
-            });
-            stores.updateLoop.updateLoop();
-        } else {
-            log.warn('Not logged in to VRChat; serving db/config RPC only. Run `login` for the pipeline stream.');
-            // A failed restoreSession() above is a one-shot attempt — this
-            // keeps trying in the background so a transient boot-time
-            // failure (VRChat/the network not ready yet, most likely on an
-            // auto-restarting container) doesn't require a second manual
-            // restart to recover from. No-ops on its own if there was
-            // never a saved session to restore.
-            scheduleSessionRestoreRetries(stores, handle).catch((err) => {
-                log.error('Failed to schedule session-restore retries', {
-                    message: err.message
-                });
-            });
-        }
-
-        const { server, streamClientCount, closeSockets, useHttps } = await createHttpServer(handle, {
-            tls,
-            trustProxy,
-            apiEnabled: isApiEnabled(),
-            getCurrentUser: () => stores.user.currentUser,
-            getCachedUser: (id) => stores.user.cachedUsers.get(id),
-            fetchUser: (id) =>
-                stores.user.currentUser?.id ? userRequest.getUser({ userId: id }).then((args) => args.ref) : Promise.resolve(null),
-                getFriends: () => [...stores.friend.friends.values()],
-                getNote: (id) => stores.user.state.notes.get(id)
-        });
-        assertUpdateRepoEnv();
-        const host = process.env.VRCX_SERVER_HOST || '0.0.0.0';
-        const port = Number(process.env.VRCX_SERVER_PORT) || 9000;
-
-        await new Promise((resolve, reject) => {
-            server.once('error', reject);
-            server.listen(port, host, resolve);
-        });
-        console.log(`Serving on ${useHttps ? 'https' : 'http'}://${host}:${port}. Press Ctrl-C to stop.`);
 
         // Optional second listener exposing only the read-only /api/v1/* API,
         // so it can be published without exposing login/RPC/the web client.

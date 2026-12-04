@@ -214,9 +214,14 @@ checkpointed yet are included. A VRCX database is mostly text, so it usually
 compresses to a small fraction of its size, which is what makes keeping
 several copies cheap. If SQLite cannot read the database at all (corruption),
 the server falls back to compressed raw files — the main database plus a
-`.sqlite3-wal.gz` sidecar when a WAL exists — and logs a warning. Nothing is
-backed up while another `serve`/`pipeline` process holds the write lock, so a
-live database is never copied mid-write.
+`.sqlite3-wal.gz` sidecar when a WAL exists — and logs a warning. `serve`
+takes the database write lock before copying, so no other `serve`/`pipeline`
+can be writing during the copy (a second instance fails to start instead).
+
+`serve` starts its HTTP listener **before** taking the copy and holds incoming
+requests (and WebSocket upgrades) until the database is open, so a client that
+connects during a slow backup waits inside its own timeout instead of getting
+a connection error.
 
 The folder sits inside the same volume as the database, so the copies survive
 container recreation. They are not copied off the machine: size is capped at

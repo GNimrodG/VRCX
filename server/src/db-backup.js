@@ -18,8 +18,9 @@
  * cannot open or read the source at all (a corrupt database, or one another
  * process is mid-write), the snapshot fails and this falls back to a raw file
  * copy - including the `-wal` sidecar - which is still better as forensic
- * evidence than no backup. `serve` additionally skips this entirely when the
- * write lock is held, so the common case never copies a live database.
+ * evidence than no backup. `serve` takes the database write lock before
+ * calling this, so no other `serve`/`pipeline` can be writing to it during
+ * the copy.
  *
  * Why gzip: a VRCX database is mostly text, so it compresses to a small
  * fraction of its size, which makes keeping several copies cheap. The
