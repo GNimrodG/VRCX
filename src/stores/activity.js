@@ -529,7 +529,9 @@ async function ensureSnapshot(userId, { isSelf, rangeDays, forceRefresh = false 
 
     const job = (async () => {
         const snapshot = await hydrateSnapshot(userId, isSelf);
-        if (forceRefresh || !snapshot.sync.updatedAt) {
+        // An empty cursor means the last build found no source rows at all;
+        // incrementalRefresh() can't resume from it, so rebuild instead.
+        if (forceRefresh || !snapshot.sync.updatedAt || !snapshot.sync.sourceLastCreatedAt) {
             await fullRefresh(snapshot, rangeDays);
         } else {
             await incrementalRefresh(snapshot);

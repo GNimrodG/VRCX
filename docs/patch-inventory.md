@@ -35,7 +35,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | [`notifications.md`](patch-inventory/notifications.md) | Notifications, tray dots and auto-accept | 6 |
 | [`friends-and-users.md`](patch-inventory/friends-and-users.md) | Friends, friend log, sidebar and user/avatar lookups | 7 |
 | [`current-instance.md`](patch-inventory/current-instance.md) | Current Instance page and shared instance card | 4 |
-| [`other-features.md`](patch-inventory/other-features.md) | Other fork features and fixes | 4 |
+| [`other-features.md`](patch-inventory/other-features.md) | Other fork features and fixes | 5 |
 
 ## Path index
 
@@ -141,7 +141,8 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/shared/utils/avatarPerformance.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/hostOs.js` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/shared/utils/vrcBackup.js` | [other-features](patch-inventory/other-features.md) |
-| `src/stores/activity.js` | [split-seams](patch-inventory/split-seams.md) |
+| `src/stores/__tests__/activity.test.js` | [other-features](patch-inventory/other-features.md) |
+| `src/stores/activity.js` | [other-features](patch-inventory/other-features.md), [split-seams](patch-inventory/split-seams.md) |
 | `src/stores/currentInstance.js` | [current-instance](patch-inventory/current-instance.md) |
 | `src/stores/friend.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/stores/instance.js` | [notifications](patch-inventory/notifications.md) |
