@@ -1,9 +1,13 @@
-# Fork-only workflow: daily check for whether upstream has cut a VRCX
-# release this fork hasn't synced to yet, using the exact same comparison
-# `npm run server -- check-update` and the in-app status indicator
-# (src/components/UpdateCheckStatus.vue) already use — see
-# server/src/update-check.js and CLAUDE.md's 2026-08-17 entry for the
-# "release tag, not GitHub Release object" convention this relies on.
+# Fork-only workflow: daily check for whether this fork is behind upstream,
+# either by a newer VRCX release tag than `Version` — the exact comparison
+# `pnpm run server -- check-update` and the in-app status indicator
+# (src/components/UpdateCheckStatus.vue) already use, see
+# server/src/update-check.js and AGENTS.md's 2026-08-17 entry for the
+# "release tag, not GitHub Release object" convention — or by commits on
+# upstream master that aren't in main yet. §6 syncs to master HEAD as well as
+# to tags, and upstream lands commits between releases, so releases alone
+# under-report how far behind the fork is. The commit count is computed from
+# git here rather than in update-check.js because only CI has a checkout.
 name: Upstream Sync Check
 
 on:
@@ -23,6 +27,11 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+              with:
+                  # The commit comparison below walks main's full ancestry;
+                  # skipping blobs keeps that clone a few MB.
+                  fetch-depth: 0
+                  filter: blob:none
 
             - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
 
@@ -67,18 +76,51 @@ jobs:
                   echo "::error::check-update exited $status without a usable result — the GitHub API call itself failed (see the log above). Not opening an issue."
                   exit 1
 
+            # No bookkeeping needed: every synced upstream commit is an
+            # ancestor of main, so "what's outstanding" is just the commits
+            # reachable from upstream master but not from main. A tag-based
+            # release check can't see this — 6 such commits existed on
+            # 2026-12-04 with no newer tag.
+            - name: Count commits behind upstream master
+              id: commits
+              run: |
+                  set -euo pipefail
+                  git fetch --no-tags --filter=blob:none \
+                      https://github.com/vrcx-team/VRCX.git master
+                  ahead=$(git rev-list --count HEAD..FETCH_HEAD)
+                  echo "ahead=$ahead" >> "$GITHUB_OUTPUT"
+                  echo "Upstream master is $ahead commit(s) ahead of main."
+                  if [ "$ahead" -eq 0 ]; then
+                      exit 0
+                  fi
+                  {
+                      echo "Upstream \`vrcx-team/VRCX\` \`master\` is **$ahead** commit(s) ahead of \`main\`:"
+                      echo
+                      echo '```'
+                      git --no-pager log --oneline --no-decorate -20 HEAD..FETCH_HEAD
+                      if [ "$ahead" -gt 20 ]; then
+                          echo "... and $((ahead - 20)) more"
+                      fi
+                      echo '```'
+                      echo
+                      echo "See AGENTS.md §6 for the sync procedure."
+                  } > commits.md
+                  cat commits.md
+
             # gh issue create errors on a label that doesn't exist yet;
             # --force makes this idempotent (create-or-update) so the first
             # run on a fresh repo doesn't need a separate setup step.
             - name: Open an issue (skip if one's already open)
-              if: steps.check.outputs.needs_issue == 'true'
+              if: steps.check.outputs.needs_issue == 'true' || steps.commits.outputs.ahead != '0'
               env:
                   GH_TOKEN: ${{ github.token }}
+                  RELEASE_ISSUE: ${{ steps.check.outputs.needs_issue }}
+                  COMMITS_AHEAD: ${{ steps.commits.outputs.ahead }}
               run: |
                   set -euo pipefail
                   gh label create upstream-sync-needed \
                       --color B60205 \
-                      --description "Upstream released a VRCX version this fork hasn't synced to yet" \
+                      --description "Upstream has a release or commits this fork hasn't synced to yet" \
                       --force
 
                   existing=$(gh issue list --label upstream-sync-needed --state open --json number --jq '.[0].number // empty')
@@ -87,8 +129,29 @@ jobs:
                       exit 0
                   fi
 
-                  title=$(node -pe "JSON.parse(require('fs').readFileSync('result.json', 'utf8')).issueTitle")
-                  body=$(node -pe "JSON.parse(require('fs').readFileSync('result.json', 'utf8')).issueBody")
+                  # Either signal can be the only one: a release with no fork
+                  # release tag (result.json's own title/body, shared with the
+                  # CLI and the in-app status), commits on master, or both.
+                  title=""
+                  body=""
+                  if [ "$RELEASE_ISSUE" = "true" ]; then
+                      title=$(node -pe "JSON.parse(require('fs').readFileSync('result.json', 'utf8')).issueTitle")
+                      body=$(node -pe "JSON.parse(require('fs').readFileSync('result.json', 'utf8')).issueBody")
+                  fi
+                  if [ "${COMMITS_AHEAD:-0}" -gt 0 ]; then
+                      commits=$(cat commits.md)
+                      if [ -n "$title" ]; then
+                          title="$title (+$COMMITS_AHEAD newer commit(s) on master)"
+                      else
+                          title="Sync needed: upstream master has $COMMITS_AHEAD commit(s) not in main"
+                      fi
+                      if [ -n "$body" ]; then
+                          body="$body"$'\n\n'"$commits"
+                      else
+                          body="$commits"
+                      fi
+                  fi
+
                   # Assigning + @-mentioning the owner is what actually
                   # notifies them: issues opened by github-actions[bot]
                   # otherwise only notify repo watchers.

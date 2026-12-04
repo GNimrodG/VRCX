@@ -50,7 +50,7 @@ function buildIssueContent(latestVrcxVersion) {
     const body =
         `Upstream released VRCX ${latestVrcxVersion}, but there is no ` +
         `${FORK_REPO} release with a matching major version yet.\n\n` +
-        `See CLAUDE.md's §6 "Upstream sync procedure" and §10 "Server/Docker versioning".`;
+        `See AGENTS.md §6 "Upstream sync procedure" and §10 "Server/Docker versioning".`;
     const params = new URLSearchParams({ title, body });
     return {
         title,
