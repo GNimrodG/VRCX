@@ -8,6 +8,9 @@
 # to tags, and upstream lands commits between releases, so releases alone
 # under-report how far behind the fork is. The commit count is computed from
 # git here rather than in update-check.js because only CI has a checkout.
+#
+# The result is one `upstream-sync-needed` issue, edited as the answer
+# changes and closed once main catches up, so it never goes stale.
 name: Upstream Sync Check
 
 on:
@@ -107,11 +110,12 @@ jobs:
                   } > commits.md
                   cat commits.md
 
-            # gh issue create errors on a label that doesn't exist yet;
-            # --force makes this idempotent (create-or-update) so the first
-            # run on a fresh repo doesn't need a separate setup step.
-            - name: Open an issue (skip if one's already open)
-              if: steps.check.outputs.needs_issue == 'true' || steps.commits.outputs.ahead != '0'
+            # One issue per pending sync, kept current: the daily run edits it
+            # when the answer changes (more commits, a release crossing the
+            # fork-release line) and closes it once main has caught up, so the
+            # open issue always reflects today's state rather than the day it
+            # was opened.
+            - name: Track the issue (create, update, or close)
               env:
                   GH_TOKEN: ${{ github.token }}
                   RELEASE_ISSUE: ${{ steps.check.outputs.needs_issue }}
@@ -123,11 +127,10 @@ jobs:
                       --description "Upstream has a release or commits this fork hasn't synced to yet" \
                       --force
 
-                  existing=$(gh issue list --label upstream-sync-needed --state open --json number --jq '.[0].number // empty')
-                  if [ -n "$existing" ]; then
-                      echo "Issue #$existing is already open — not creating a duplicate."
-                      exit 0
-                  fi
+                  # Body, not just the number: an unchanged body must not be
+                  # re-edited every day.
+                  gh issue list --label upstream-sync-needed --state open --limit 1 --json number,title,body > existing-issue.json
+                  existing=$(node -pe "JSON.parse(require('fs').readFileSync('existing-issue.json', 'utf8'))[0]?.number ?? ''")
 
                   # Either signal can be the only one: a release with no fork
                   # release tag (result.json's own title/body, shared with the
@@ -157,4 +160,26 @@ jobs:
                   # otherwise only notify repo watchers.
                   owner="${{ github.repository_owner }}"
                   body="$body"$'\n\n'"cc @$owner"
-                  gh issue create --title "$title" --body "$body" --label upstream-sync-needed --assignee "$owner"
+
+                  if [ -z "$title" ]; then
+                      if [ -n "$existing" ]; then
+                          gh issue close "$existing" --comment 'Upstream is in sync with `main` again: no newer release without a fork release, and no commits on `master` outside `main`. The daily check reopens a new issue if that changes.'
+                      else
+                          echo "Upstream is in sync; nothing to open or close."
+                      fi
+                      exit 0
+                  fi
+
+                  if [ -z "$existing" ]; then
+                      gh issue create --title "$title" --body "$body" --label upstream-sync-needed --assignee "$owner"
+                      exit 0
+                  fi
+
+                  current_title=$(node -pe "JSON.parse(require('fs').readFileSync('existing-issue.json', 'utf8'))[0]?.title ?? ''")
+                  current_body=$(node -pe "JSON.parse(require('fs').readFileSync('existing-issue.json', 'utf8'))[0]?.body ?? ''")
+                  if [ "$current_title" = "$title" ] && [ "$current_body" = "$body" ]; then
+                      echo "Issue #$existing already reflects the current state."
+                      exit 0
+                  fi
+                  gh issue edit "$existing" --title "$title" --body "$body"
+                  echo "Updated issue #$existing to the current state."
