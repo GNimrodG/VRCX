@@ -174,7 +174,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/views/GameLog/components/GameLogSessionsSegment.vue` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
 | `src/views/PlayerList/__tests__/columns.test.js` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
 | `src/views/Settings/components/Tabs/AdvancedTab.vue` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
-| `src/views/Settings/components/Tabs/InterfaceTab.vue` | [notifications](patch-inventory/notifications.md) |
+| `src/views/Settings/components/Tabs/InterfaceTab.vue` | [notifications](patch-inventory/notifications.md), [other-features](patch-inventory/other-features.md) |
 | `src/views/Settings/components/Tabs/NotificationsTab.vue` | [notifications](patch-inventory/notifications.md) |
 | `src/views/Settings/components/Tabs/SystemTab.vue` | [build-packaging-ci](patch-inventory/build-packaging-ci.md), [updater](patch-inventory/updater.md), [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/views/Settings/components/Tabs/VrTab.vue` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
