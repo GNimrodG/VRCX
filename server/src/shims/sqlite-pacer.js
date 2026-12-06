@@ -20,14 +20,25 @@
  * caller, already `await`s each call, as it did with .NET, so a promise in
  * place of a value changes nothing for it.
  *
- * Transactions are never split: while one is open, statements run at once
- * and a slice keeps going until it closes. Yielding inside one would let
- * another caller's statements land in it, or fail with "cannot start a
- * transaction within a transaction".
+ * A slice keeps going while a transaction is open, so a queued transaction is
+ * never cut in half by a yield (resuming it with another caller's `BEGIN` in
+ * between would fail with "cannot start a transaction within a transaction").
+ * Statements issued by other callers can still land inside an open transaction,
+ * exactly as they did before the pacer, when every call ran where it was made.
  *
  * Only `window.SQLite` is paced. Server code that holds the shim itself
  * (`handle.sqlite`: the CLI, migrations, the lock, the cookie jar) keeps its
  * synchronous calls.
+ *
+ * Queued statements would be lost if the process exited with a backlog, so
+ * `serve`, `pipeline` and `login` flush the queue before closing the connection
+ * (`flushPacedSQLite` in `sqlite.js`).
+ *
+ * One consequence to know about: upstream methods that fire a write without
+ * awaiting it (`addNotificationToDatabase`, `addFriendLogHistory`) can now land
+ * a turn or two later, where they used to run before the method returned. Reads
+ * through `window.SQLite` keep their order, but a reader that bypasses the
+ * queue (`handle.sqlite`) sees the old state in that same turn.
  */
 
 // The real timer and clock, not the globals: a test that fakes timers must
@@ -69,6 +80,23 @@ export class PacedSQLite {
     /** Statements waiting for a slice. */
     get pending() {
         return this.#queue.length;
+    }
+
+    /**
+     * Runs everything queued right now, ignoring the slice budget, and empties
+     * the queue. For shutdown: the queue would otherwise be lost with the
+     * connection. Rejections still reach whoever was awaiting the statement.
+     */
+    flush() {
+        this.#drainScheduled = false;
+        while (this.#queue.length > 0) {
+            const item = this.#queue.shift();
+            try {
+                item.resolve(this.#target[item.method](item.sql, item.args));
+            } catch (err) {
+                item.reject(err);
+            }
+        }
     }
 
     Execute(sql, args = null) {

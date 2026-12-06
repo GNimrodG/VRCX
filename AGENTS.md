@@ -138,7 +138,7 @@ A behavioural port of `Dotnet/SQLite.cs` onto `node:sqlite`, covered by `server/
 
 Plus parameter coercion (`coerceParameter()`): `undefined`→null, `boolean`→0/1, `Date`→`toJSON()`, throws on anything else. Connection PRAGMAs mirror `Dotnet/SQLite.cs:37`: `locking_mode=NORMAL`, `busy_timeout=5000`, `journal_mode=WAL`.
 
-`window.SQLite` is the shim behind a time-slicer (`server/src/shims/sqlite-pacer.js`). Behind .NET each call was an IPC message. Behind `node:sqlite` it runs where it is made, so an upstream loop of un-awaited writes was one long hold of the event loop (11.8 s for a 2,000-friend friend-log reconciliation). Statements still run at once until the current turn has used 50 ms. After that they queue in arrival order and run in 50 ms slices with a yield between. Transactions are never split. Server code that holds `handle.sqlite` directly stays synchronous.
+`window.SQLite` is the shim behind a time-slicer (`server/src/shims/sqlite-pacer.js`). Behind .NET each call was an IPC message. Behind `node:sqlite` it runs where it is made, so an upstream loop of un-awaited writes was one long hold of the event loop (11.8 s for a 2,000-friend friend-log reconciliation). Statements still run at once until the current turn has used 50 ms. After that they queue in arrival order and run in 50 ms slices with a yield between. A slice keeps going while a transaction is open, so a queued transaction is never cut by a yield. Server code that holds `handle.sqlite` directly stays synchronous. A queued write would be lost if the process exited with a backlog, so `serve`, `pipeline` and `login` flush the queue (`flushPacedSQLite`) before closing the connection.
 
 ### 3.4 Database location (`server/src/paths.js`)
 

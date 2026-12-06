@@ -14,6 +14,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { migrate, openDatabase } from '../src/db.js';
+import { flushPacedSQLite } from '../src/shims/sqlite.js';
 
 const TEST_USER_ID = 'usr_12345678-1234-1234-1234-123456789abc';
 
@@ -195,7 +196,9 @@ describe('friend log history write deduplication', () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    function friendLogRowCount(userId) {
+    async function friendLogRowCount(userId) {
+        // The write is fire-and-forget upstream, so it can still be queued.
+        await flushPacedSQLite();
         return handle.sqlite.Execute(
             `SELECT COUNT(*) FROM ${handle.dbVars.userPrefix}_friend_log_history WHERE user_id = @user_id`,
             { '@user_id': userId }
@@ -217,7 +220,7 @@ describe('friend log history write deduplication', () => {
             created_at: '2026-09-06T04:00:00.600Z' // same event, relayed to a second client
         });
 
-        expect(friendLogRowCount(friendUserId)).toBe(1);
+        expect(await friendLogRowCount(friendUserId)).toBe(1);
     });
 
     it('matches a value the two callers send as a number and as text', async () => {
@@ -238,7 +241,7 @@ describe('friend log history write deduplication', () => {
             created_at: '2026-09-06T04:30:00.200Z'
         });
 
-        expect(friendLogRowCount(friendUserId)).toBe(1);
+        expect(await friendLogRowCount(friendUserId)).toBe(1);
     });
 
     it('does not dedup genuinely different friend log events for the same user', async () => {
@@ -259,7 +262,7 @@ describe('friend log history write deduplication', () => {
             friendNumber: 43
         });
 
-        expect(friendLogRowCount(friendUserId)).toBe(2);
+        expect(await friendLogRowCount(friendUserId)).toBe(2);
     });
 
     it('does not dedup the same friend log event far apart in time', async () => {
@@ -276,15 +279,19 @@ describe('friend log history write deduplication', () => {
             created_at: '2026-09-06T06:05:00.000Z' // a genuine unfriend/refriend/unfriend cycle
         });
 
-        expect(friendLogRowCount(friendUserId)).toBe(2);
+        expect(await friendLogRowCount(friendUserId)).toBe(2);
     });
 
     describe('groupChange notifications', () => {
-        const count = (message) =>
-            handle.sqlite.Execute(
+        const count = async (message) => {
+            // Notification writes are fire-and-forget upstream, so they can
+            // still be queued when the count is read.
+            await flushPacedSQLite();
+            return handle.sqlite.Execute(
                 `SELECT COUNT(*) FROM ${handle.dbVars.userPrefix}_notifications WHERE message = @message`,
                 { '@message': message }
             )[0][0];
+        };
         const make = (id, created_at, message) => ({
             id,
             created_at,
@@ -297,12 +304,12 @@ describe('friend log history write deduplication', () => {
         it('collapses the same change synthesised with different random ids', async () => {
             await handle.database.addNotificationToDatabase(make('a1', '2026-08-18T06:00:00.000Z', 'Role X added'));
             await handle.database.addNotificationToDatabase(make('b2', '2026-08-18T06:00:00.600Z', 'Role X added'));
-            expect(count('Role X added')).toBe(1);
+            expect(await count('Role X added')).toBe(1);
         });
 
         it('keeps a different change for the same group', async () => {
             await handle.database.addNotificationToDatabase(make('c3', '2026-08-18T06:00:00.000Z', 'Role Y added'));
-            expect(count('Role Y added')).toBe(1);
+            expect(await count('Role Y added')).toBe(1);
         });
     });
 });

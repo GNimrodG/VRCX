@@ -24,6 +24,7 @@
  *     'disk I/O error' to decide which dialog to raise.
  */
 import { DatabaseSync } from 'node:sqlite';
+import { setImmediate } from 'node:timers';
 
 import { PacedSQLite } from './sqlite-pacer.js';
 
@@ -205,6 +206,9 @@ export class SQLiteShim {
 
 export const sqliteShim = new SQLiteShim();
 
+/** @type {PacedSQLite | null} the pacer `window.SQLite` points at */
+let pacedSQLite = null;
+
 /**
  * Publish the shim as `window.SQLite`, which is where `src/services/sqlite.js`
  * looks for it. Must be called before importing any module that touches the DB.
@@ -216,6 +220,34 @@ export const sqliteShim = new SQLiteShim();
  * @param {SQLiteShim} [instance]
  */
 export function installSQLiteGlobal(instance = sqliteShim) {
-    globalThis.SQLite = new PacedSQLite(instance);
+    pacedSQLite = new PacedSQLite(instance);
+    globalThis.SQLite = pacedSQLite;
     return instance;
+}
+
+/**
+ * Writes everything still queued behind the time-slicer before the connection
+ * closes, and lets the callers waiting on those statements run: the time-slicer
+ * only resumes on a timer, and shutdown has none left. Anything those callers
+ * queue is written on the next pass.
+ *
+ * Called on the way out of `serve`, `pipeline` and `login` in `cli.js`; a
+ * queued write would otherwise be lost with the process. Bounded, so a
+ * background writer like the update loop cannot hold shutdown open.
+ *
+ * @returns {Promise<void>}
+ */
+export async function flushPacedSQLite() {
+    if (pacedSQLite === null) {
+        return;
+    }
+    for (let pass = 0; pass < 100; pass += 1) {
+        pacedSQLite.flush();
+        // The yield runs the promise continuations of the flushed statements,
+        // which is where any follow-up write is issued.
+        await new Promise((resolve) => setImmediate(resolve));
+        if (pacedSQLite.pending === 0) {
+            return;
+        }
+    }
 }

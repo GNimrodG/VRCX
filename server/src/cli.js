@@ -35,6 +35,7 @@ import {
     waitForPipelineConnected,
     wsState
 } from './session.js';
+import { flushPacedSQLite } from './shims/sqlite.js';
 import { generateTotpSecret, totpProvisioningUri, verifyTotpCode } from './totp.js';
 import { checkForUpdate } from './update-check.js';
 import { assertUpdateRepoEnv } from './update-release.js';
@@ -470,6 +471,8 @@ async function main() {
         try {
             return await runLogin(handle, flags);
         } finally {
+            // Write whatever the time-slicer still holds before the connection goes.
+            await flushPacedSQLite();
             handle.close();
         }
     }
@@ -537,6 +540,8 @@ async function main() {
             process.on('SIGTERM', resolve);
         });
         clearInterval(interval);
+        // Write whatever the time-slicer still holds before the connection goes.
+        await flushPacedSQLite();
         releaseLock(handle.databasePath);
         handle.close();
         console.log(`\nReceived ${wsState.messageCount} events (${wsState.bytesReceived} bytes)`);
@@ -775,6 +780,8 @@ async function main() {
         }, 2000);
         await closed;
         clearTimeout(grace);
+        // Write whatever the time-slicer still holds before the connection goes.
+        await flushPacedSQLite();
         releaseLock(handle.databasePath);
         handle.close();
         return 0;

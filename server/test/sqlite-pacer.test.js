@@ -71,6 +71,21 @@ describe('PacedSQLite', () => {
         expect(await good).toBe(1);
     });
 
+    it('flushes a backlog on demand, as shutdown does', async () => {
+        const paced = new PacedSQLite(shim, { budgetMs: 0, now: steppingClock(1) });
+        const calls = [];
+        for (let i = 0; i < 10; i += 1) {
+            calls.push(paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (@v)', { '@v': i }));
+        }
+        expect(paced.pending).toBeGreaterThan(0);
+
+        paced.flush();
+
+        expect(paced.pending).toBe(0);
+        expect(await Promise.all(calls)).toEqual(Array(10).fill(1));
+        expect(shim.Execute('SELECT COUNT(*) FROM t')[0][0]).toBe(10);
+    });
+
     it('never splits a transaction, even far past the budget', async () => {
         const paced = new PacedSQLite(shim, { budgetMs: 0, now: steppingClock(100) });
         paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (0)'); // uses up the turn
