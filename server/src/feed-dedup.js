@@ -43,6 +43,12 @@
  * `created_at`), so each friend location/avatar/status/bio event read its
  * whole feed table on the event loop: 80-280 ms per event on a large database,
  * and several seconds when a burst of events arrived together.
+ *
+ * What the table scan bought and this does not: the memory starts empty, so
+ * rows written before a restart (or by anything that bypasses this wrapper)
+ * are invisible to it. A duplicate that repeats an event straddling a restart
+ * is therefore written twice. The server is the only writer, so that is the
+ * event in flight at restart and nothing else.
  */
 
 // Comfortably covers the sub-second gap observed between the two redundant
@@ -126,14 +132,22 @@ function toSeconds(createdAt) {
 /**
  * The values are compared the way the old `column IS @param` did: `undefined`
  * and `null` are the same NULL (a user's first GPS entry has no
- * previous_location), booleans are SQLite's 0/1.
+ * previous_location), and numbers are compared as text, since SQLite's `IS`
+ * applied the column's affinity -- the literal 5 matched a TEXT column holding
+ * '5'. Two callers (the pipeline and a client over RPC) can disagree about a
+ * value's type for the same event.
  */
 function normalise(value) {
     if (value === undefined || value === null) {
         return null;
     }
     if (typeof value === 'boolean') {
-        return value ? 1 : 0;
+        // SQLite has no boolean type; it stores 1/0, and a TEXT column reads
+        // them back as '1'/'0'.
+        return value ? '1' : '0';
+    }
+    if (typeof value === 'number' || typeof value === 'bigint') {
+        return String(value);
     }
     return value;
 }

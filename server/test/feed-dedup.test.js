@@ -220,6 +220,27 @@ describe('friend log history write deduplication', () => {
         expect(friendLogRowCount(friendUserId)).toBe(1);
     });
 
+    it('matches a value the two callers send as a number and as text', async () => {
+        const friendUserId = 'usr_dedup-friend-number-type';
+        const entry = {
+            created_at: '2026-09-06T04:30:00.000Z',
+            type: 'Friend',
+            userId: friendUserId,
+            displayName: 'TypedFriend',
+            friendNumber: 44
+        };
+        await handle.database.addFriendLogHistory(entry);
+        // SQLite's `IS` applied the column's affinity, so 44 and '44' matched
+        // the same row; the in-memory key must not split them.
+        await handle.database.addFriendLogHistory({
+            ...entry,
+            friendNumber: '44',
+            created_at: '2026-09-06T04:30:00.200Z'
+        });
+
+        expect(friendLogRowCount(friendUserId)).toBe(1);
+    });
+
     it('does not dedup genuinely different friend log events for the same user', async () => {
         const friendUserId = 'usr_dedup-friend-distinct';
         await handle.database.addFriendLogHistory({
