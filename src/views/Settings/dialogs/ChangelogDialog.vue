@@ -5,20 +5,16 @@
                 <DialogTitle>{{ t('dialog.change_log.header') }}</DialogTitle>
             </DialogHeader>
             <div class="changelog-dialog">
-                <h2 v-text="changeLogDialog.buildName"></h2>
                 <VueShowdown
                     class="changelog-markdown mt-2"
-                    :markdown="changeLogDialog.changeLog"
+                    :markdown="changelogMarkdown"
                     flavor="github"
                     :options="showdownOptions"
                     @click="handleLinkClick"
                     style="height: 62vh; overflow-y: auto" />
             </div>
             <DialogFooter>
-                <Button
-                    variant="ghost"
-                    class="mr-2"
-                    @click="openExternalLink('https://github.com/vrcx-team/VRCX/releases')">
+                <Button variant="ghost" class="mr-2" @click="openReleases">
                     {{ t('dialog.change_log.github') }}
                 </Button>
                 <Button @click="closeDialog">
@@ -36,6 +32,13 @@
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
 
+    // Fork change (VRCX-Headless): the dialog shows this fork's own changelog,
+    // bundled at build time, instead of the upstream release body the store
+    // used to fetch from api0.vrcx.app (a channel that is not this fork's and
+    // is permanently disabled with .no-updater). `?raw` is resolved by Vite in
+    // both client builds; this component is client-only, so the headless
+    // server never imports it.
+    import changelogMarkdown from '../../../../CHANGELOG.md?raw';
     import { openExternalLink } from '../../../shared/utils';
     import { useVRCXUpdaterStore } from '../../../stores';
 
@@ -43,7 +46,7 @@
 
     const VRCXUpdaterStore = useVRCXUpdaterStore();
 
-    const { changeLogDialog } = storeToRefs(VRCXUpdaterStore);
+    const { changeLogDialog, forkUpdateRepoUrl } = storeToRefs(VRCXUpdaterStore);
 
     const { t } = useI18n();
 
@@ -62,6 +65,15 @@
 
     function closeDialog() {
         changeLogDialog.value.visible = false;
+    }
+
+    /** @param {string} repoUrl */
+    function releasesUrl(repoUrl) {
+        return `${String(repoUrl ?? '').replace(/\/+$/, '')}/releases`;
+    }
+
+    function openReleases() {
+        openExternalLink(releasesUrl(forkUpdateRepoUrl.value));
     }
 
     /**

@@ -876,16 +876,6 @@
                     "latest_app_version_refresh": "Click to refresh",
                     "repository_url": "Repository URL"
                 },
-                "vrcx_updater": {
-                    "header": "VRCX Updater",
-                    "change_build": "Change Build",
-                    "update_action": "Update Action",
-                    "auto_update_off": "Off",
-                    "auto_update_notify": "Notify",
-                    "auto_update_download": "Auto Download",
-                    "change_log": "Change Log",
-                    "updater_disabled": "Automatic updates aren't available yet — check the project's GitHub releases page for new versions."
-                },
                 "fork_update": {
                     "header": "Fork Update",
                     "status": "Status",

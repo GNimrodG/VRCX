@@ -47,49 +47,15 @@
             </div>
         </SettingsGroup>
 
-        <SettingsGroup v-if="!isWeb" :title="t('view.settings.general.vrcx_updater.header')">
-            <div class="flex gap-2">
-                <Button size="sm" variant="outline" @click="showChangeLogDialog">{{
-                    t('view.settings.general.vrcx_updater.change_log')
-                }}</Button>
-                <Button v-if="!noUpdater" size="sm" variant="outline" @click="showVRCXUpdateDialog()">{{
-                    t('view.settings.general.vrcx_updater.change_build')
-                }}</Button>
-            </div>
-
-            <template v-if="!noUpdater">
-                <SettingsItem :label="t('view.settings.general.vrcx_updater.update_action')">
-                    <Select :model-value="autoUpdateVRCX" @update:model-value="setAutoUpdateVRCX">
-                        <SelectTrigger size="sm">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="Off">{{
-                                t('view.settings.general.vrcx_updater.auto_update_off')
-                            }}</SelectItem>
-                            <SelectItem value="Notify">{{
-                                t('view.settings.general.vrcx_updater.auto_update_notify')
-                            }}</SelectItem>
-                            <SelectItem value="Auto Download">{{
-                                t('view.settings.general.vrcx_updater.auto_update_download')
-                            }}</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </SettingsItem>
-            </template>
-            <div v-else class="text-sm text-muted-foreground">
-                {{ t('view.settings.general.vrcx_updater.updater_disabled') }}
-            </div>
-        </SettingsGroup>
-
         <!--
-            Fork addition (VRCX-Headless): the server-driven desktop
-            updater (src/stores/vrcxUpdater.js's checkForForkUpdate) —
-            deliberately a separate SettingsGroup from "VRCX Updater" above
-            rather than repointing it, so that group's dormant
-            upstream-shaped flow (CLAUDE.md §9) stays untouched. Desktop
-            (Electron) only, unrelated to noUpdater/.no-updater, which only
-            gates the group above.
+            Fork addition (VRCX-Headless): the server-driven desktop updater
+            (src/stores/vrcxUpdater.js's checkForForkUpdate). There is no
+            upstream "VRCX Updater" group any more: `.no-updater` makes every
+            build permanent and upstream's api0.vrcx.app channel is not this
+            fork's, so it only ever said "automatic updates aren't available
+            yet" while this flow did exactly that. The changelog button opens
+            the same ChangelogDialog as the nav menu, which now renders the
+            bundled fork CHANGELOG.md.
         -->
         <SettingsGroup v-if="isLinux" :title="t('view.settings.general.fork_update.header')">
             <div class="flex flex-col gap-0.5 px-1 py-1">
@@ -155,6 +121,14 @@
                             ? t('view.settings.general.fork_update.retry')
                             : t('view.settings.general.fork_update.check_now')
                     }}
+                </Button>
+                <Button
+                    v-if="forkUpdateStatus !== 'checking' && forkUpdateStatus !== 'installing'"
+                    size="sm"
+                    variant="outline"
+                    class="w-fit"
+                    @click="showChangeLogDialog">
+                    {{ t('nav_menu.changelog') }}
                 </Button>
             </div>
         </SettingsGroup>
@@ -252,7 +226,6 @@
     import { storeToRefs } from 'pinia';
     import { useI18n } from 'vue-i18n';
 
-    import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
     import { useGeneralSettingsStore, useVRCXUpdaterStore } from '@/stores';
     import { links } from '@/shared/constants';
     import { openExternalLink } from '@/shared/utils';
@@ -286,7 +259,6 @@
     const {
         appVersion,
         upstreamVersion,
-        autoUpdateVRCX,
         latestAppVersion,
         noUpdater,
         forkUpdateStatus,
@@ -296,14 +268,7 @@
         installedForkVersion,
         canSelfUpdate
     } = storeToRefs(vrcxUpdaterStore);
-    const {
-        setAutoUpdateVRCX,
-        checkForVRCXUpdate,
-        showVRCXUpdateDialog,
-        showChangeLogDialog,
-        checkForForkUpdate,
-        updateProgressText
-    } = vrcxUpdaterStore;
+    const { checkForVRCXUpdate, showChangeLogDialog, checkForForkUpdate, updateProgressText } = vrcxUpdaterStore;
 
     // Editable copy of the saved repo; synced when the store loads/learns it.
     const forkRepoInput = ref(forkUpdateRepoUrl.value);

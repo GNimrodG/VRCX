@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
 // ─── Mocks ───────────────────────────────────────────────────────────
@@ -10,10 +10,12 @@ const changeLogDialog = ref({
     changeLog: '## New Features\n- Feature A\n- Feature B'
 });
 
+const forkUpdateRepoUrl = ref('https://github.com/WentTheFox/VRCX-Headless');
+
 const openExternalLinkFn = vi.fn();
 
 vi.mock('pinia', () => ({
-    storeToRefs: () => ({ changeLogDialog }),
+    storeToRefs: () => ({ changeLogDialog, forkUpdateRepoUrl }),
     defineStore: (id, fn) => fn
 }));
 
@@ -87,9 +89,12 @@ describe('ChangelogDialog.vue', () => {
             expect(wrapper.text()).toContain('dialog.change_log.header');
         });
 
-        test('renders build name', () => {
+        test('renders the bundled fork changelog', async () => {
             const wrapper = mountComponent();
-            expect(wrapper.text()).toContain('VRCX 2025.1.0');
+            await flushPromises();
+            const markdown = wrapper.find('[data-testid="showdown"]').text();
+            expect(markdown).toContain('Fork-only changes');
+            expect(markdown).toContain('## v20');
         });
 
         test('renders GitHub button', () => {
@@ -127,7 +132,7 @@ describe('ChangelogDialog.vue', () => {
             expect(githubBtn).toBeTruthy();
 
             await githubBtn.trigger('click');
-            expect(openExternalLinkFn).toHaveBeenCalledWith('https://github.com/vrcx-team/VRCX/releases');
+            expect(openExternalLinkFn).toHaveBeenCalledWith('https://github.com/WentTheFox/VRCX-Headless/releases');
         });
     });
 });

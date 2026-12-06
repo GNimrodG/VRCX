@@ -536,6 +536,12 @@ export const useVRCXUpdaterStore = defineStore('VRCXUpdater', () => {
 
     async function openChangeLogDialogOnly() {
         changeLogDialog.value.visible = true;
+        // Fork: the dialog renders the bundled CHANGELOG.md, so there is
+        // nothing to fetch. Upstream's api0.vrcx.app channel is not this
+        // fork's release channel and is disabled on every build anyway.
+        if (noUpdater.value) {
+            return;
+        }
         if (!changeLogDialog.value.buildName || !changeLogDialog.value.changeLog) {
             await checkForVRCXUpdate();
         }
@@ -776,6 +782,14 @@ export const useVRCXUpdaterStore = defineStore('VRCXUpdater', () => {
     }
     async function showChangeLogDialog(options = {}) {
         const { prefetch = false } = options;
+
+        // Fork: the dialog renders the bundled CHANGELOG.md, so there is
+        // nothing to fetch. Upstream's api0.vrcx.app channel is not this
+        // fork's release channel and is disabled on every build anyway.
+        if (noUpdater.value) {
+            changeLogDialog.value.visible = true;
+            return { shown: true, checkedForUpdates: false };
+        }
 
         if (prefetch) {
             const loaded = await ensureChangeLogReady();

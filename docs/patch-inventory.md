@@ -183,6 +183,8 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/views/Settings/components/Tabs/SystemTab.vue` | [build-packaging-ci](patch-inventory/build-packaging-ci.md), [updater](patch-inventory/updater.md), [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/views/Settings/components/Tabs/VrTab.vue` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/views/Settings/dialogs/LaunchOptionsDialog.vue` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
+| `src/views/Settings/dialogs/ChangelogDialog.vue` | [updater](patch-inventory/updater.md) |
+| `src/views/Settings/dialogs/__tests__/ChangelogDialog.test.js` | [updater](patch-inventory/updater.md) |
 | `src/views/Settings/dialogs/TranslationApiDialog.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/views/Sidebar/**/__tests__/**` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Sidebar/components/__tests__/FriendItem.test.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
