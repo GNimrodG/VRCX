@@ -53,9 +53,14 @@ function makeRepo() {
 }
 
 function plan(dir, ...args) {
+    return planWith(dir, {}, ...args);
+}
+
+function planWith(dir, env, ...args) {
     const out = execFileSync(process.execPath, [SCRIPT, '--json', '--date', '2026-12-06', '--no-prs', ...args], {
         cwd: dir,
-        encoding: 'utf8'
+        encoding: 'utf8',
+        env: { ...process.env, ...env }
     });
     return JSON.parse(out);
 }
@@ -246,6 +251,34 @@ describe('planning against a repository', () => {
         // The pre-sync commit belongs to the old base and is not listed.
         expect(result.client.map((unit) => unit.title)).toEqual(['Client change on the new base']);
         expect(result.server).toEqual([]);
+    });
+
+    it('leaves commits that are in upstream out of the changelog', () => {
+        const { dir, commit } = makeRepo();
+        write(dir, 'src/components/FromUpstream.vue', '<template />\n');
+        commit('Upstream client change');
+
+        // A fake upstream containing everything so far, so that commit counts
+        // as VRCX's rather than the fork's.
+        const upstream = mkdtempSync(path.join(tmpdir(), 'vrcx-release-upstream-'));
+        temporaryDirs.push(upstream);
+        execFileSync('git', ['clone', '--quiet', '--bare', dir, upstream]);
+        execFileSync('git', ['branch', '-m', 'main', 'master'], { cwd: upstream });
+
+        write(dir, 'src/components/ForkOnly.vue', '<template />\n');
+        commit('Fork-only client change');
+
+        const excluded = planWith(dir, { VRCX_UPSTREAM_URL: upstream }, '--exclude-upstream');
+        expect(excluded.client.map((unit) => unit.title)).toEqual(['Fork-only client change']);
+        // The sync itself has no fork commit, so it is called out explicitly
+        // and counts as a server change.
+        expect(excluded.server.map((unit) => unit.title)).toEqual(['Sync upstream master (1 upstream commit)']);
+
+        const notExcluded = plan(dir);
+        expect(notExcluded.client.map((unit) => unit.title)).toEqual([
+            'Upstream client change',
+            'Fork-only client change'
+        ]);
     });
 
     it('writes server/VERSION and CHANGELOG.md, and reads the section back', () => {

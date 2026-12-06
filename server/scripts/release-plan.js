@@ -49,6 +49,14 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 
+/**
+ * Upstream, for `--exclude-upstream`: commits reachable from its `master` are
+ * VRCX's, not this fork's, so they must not appear in the fork changelog. A
+ * sync to `master` HEAD without a new `Version` has no other way to tell them
+ * apart from fork commits.
+ */
+const UPSTREAM_URL = process.env.VRCX_UPSTREAM_URL || 'https://github.com/vrcx-team/VRCX.git';
+
 /** Fork tags only: `v<8-digit date>.<minor>.<patch>`. Upstream's `v2026.11.14` tags must not match. */
 const FORK_TAG_RE = /^v(\d{8})\.(\d+)\.(\d+)$/;
 
@@ -208,6 +216,22 @@ export function nextVersion({ last, vrcxVersion, level }) {
 }
 
 /**
+ * Fetch upstream's `master` into a private ref, so the sync's upstream commits
+ * can be excluded without depending on an `upstream` remote being configured.
+ *
+ * @returns {string | null} the ref to exclude, or null when the fetch failed
+ */
+function fetchUpstreamRef() {
+    try {
+        gitOutput(['fetch', '--quiet', '--no-tags', UPSTREAM_URL, '+refs/heads/master:refs/vrcx/upstream-master']);
+        return 'refs/vrcx/upstream-master';
+    } catch (err) {
+        process.stderr.write(`Could not fetch ${UPSTREAM_URL} (${err.message}); upstream commits may be listed.\n`);
+        return null;
+    }
+}
+
+/**
  * Resolve the GitHub API config, or null when the caller has no credentials
  * (local runs and tests). The token is never written to disk or logged.
  *
@@ -300,7 +324,10 @@ export function formatEntry(unit) {
         const author = unit.login ? ` by [@${unit.login}](https://github.com/${unit.login})` : '';
         return `- ${unit.title} ([#${unit.number}](${unit.url}))${author}`;
     }
-    return `- ${unit.title} (${String(unit.hash).slice(0, 7)})`;
+    if (unit.hash) {
+        return `- ${unit.title} (${String(unit.hash).slice(0, 7)})`;
+    }
+    return `- ${unit.title}`;
 }
 
 /**
@@ -348,9 +375,22 @@ export function formatSection({ version, date, newBase, units }) {
 }
 
 /**
- * @param {{ from?: string, to?: string, date?: string, repo?: string, token?: string, prs?: boolean }} options
+ * @param {string} range
+ * @param {string | null} excludeRef
+ * @returns {number}
  */
-export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = true } = {}) {
+function countCommits(range, excludeRef) {
+    const args = ['rev-list', '--count', '--no-merges', range];
+    if (excludeRef) {
+        args.push('--not', excludeRef);
+    }
+    return Number(gitOutput(args).trim());
+}
+
+/**
+ * @param {{ from?: string, to?: string, date?: string, repo?: string, token?: string, prs?: boolean, excludeUpstream?: boolean }} options
+ */
+export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = true, excludeUpstream = false } = {}) {
     const tags = forkTags();
     const lastTag = from ?? tags.at(-1) ?? null;
     if (!lastTag) {
@@ -373,8 +413,21 @@ export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = 
         }
     }
 
-    const log = gitOutput(['log', '--no-merges', '--reverse', '--format=%H%x1f%s', `${rangeFrom}..${to}`]);
     const github = githubConfig({ repo, token, prs });
+    const upstreamRef = excludeUpstream ? fetchUpstreamRef() : null;
+
+    const log = gitOutput([
+        'log',
+        '--no-merges',
+        '--reverse',
+        '--format=%H%x1f%s',
+        `${rangeFrom}..${to}`,
+        // Upstream's own commits are not fork changes; without this, a sync to
+        // master HEAD (no new Version, so no new-base reset) would flood the
+        // fork changelog with VRCX's commits.
+        ...(upstreamRef ? ['--not', upstreamRef] : [])
+    ]);
+
     /** @type {{ hash: string, subject: string, level: 'major' | 'server' | 'client' | 'none', pr: object | null }[]} */
     const changes = [];
     for (const line of log.split('\n')) {
@@ -397,10 +450,24 @@ export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = 
     }
 
     const units = groupUnits(changes);
+
+    // A sync to master HEAD has no fork commit of its own, so say so: the
+    // release does carry upstream's (server) changes even though they are not
+    // in the fork changelog.
+    const upstreamCommits =
+        excludeUpstream && upstreamRef ? countCommits(`${rangeFrom}..${to}`, null) - countCommits(`${rangeFrom}..${to}`, upstreamRef) : 0;
+    if (upstreamCommits > 0) {
+        units.unshift({
+            title: `Sync upstream master (${upstreamCommits} upstream commit${upstreamCommits === 1 ? '' : 's'})`,
+            level: 'server',
+            hashes: []
+        });
+    }
+
     const level = units.reduce((current, unit) => strongest(current, unit.level), 'none');
     const next = nextVersion({ last, vrcxVersion, level });
     if (!next) {
-        return { hasChanges: false, lastTag, last, vrcxVersion, changes: [], units: [] };
+        return { hasChanges: false, lastTag, last, vrcxVersion, upstreamCommits, changes: [], units: [] };
     }
 
     const section = formatSection({
@@ -419,6 +486,7 @@ export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = 
         version: next.version,
         bump: next.bump,
         newBase: newBase ? vrcxVersion : null,
+        upstreamCommits,
         server: units.filter((unit) => unit.level === 'server'),
         client: units.filter((unit) => unit.level === 'client'),
         units,
@@ -480,7 +548,7 @@ function parseArgs(argv) {
             throw new Error(`Unexpected argument: ${arg}`);
         }
         const name = arg.slice(2);
-        if (name === 'json' || name === 'write' || name === 'help' || name === 'no-prs') {
+        if (name === 'json' || name === 'write' || name === 'help' || name === 'no-prs' || name === 'exclude-upstream') {
             flags[name] = true;
         } else if (name === 'notes' || name === 'from' || name === 'to' || name === 'date' || name === 'repo') {
             const value = argv[index + 1];
@@ -496,12 +564,14 @@ function parseArgs(argv) {
     return flags;
 }
 
-const USAGE = `Usage: node server/scripts/release-plan.js [--json | --write] [--notes <tag>] [--from <tag>] [--to <ref>] [--date <YYYY-MM-DD>] [--repo <owner/name>] [--no-prs]
+const USAGE = `Usage: node server/scripts/release-plan.js [--json | --write] [--notes <tag>] [--from <tag>] [--to <ref>] [--date <YYYY-MM-DD>] [--repo <owner/name>] [--no-prs] [--exclude-upstream]
 
-  --json    print { hasChanges, tag, version, bump, ... } instead of the section
-  --write   plan, then update CHANGELOG.md and server/VERSION
-  --notes   print the changelog section of an already released tag
-  --no-prs  list commits instead of looking up their pull requests
+  --json              print { hasChanges, tag, version, bump, ... } instead of the section
+  --write             plan, then update CHANGELOG.md and server/VERSION
+  --notes             print the changelog section of an already released tag
+  --no-prs            list commits instead of looking up their pull requests
+  --exclude-upstream  leave out commits reachable from upstream's master (a sync
+                      to master HEAD has no other marker)
 `;
 
 export async function main(argv = process.argv.slice(2)) {
@@ -520,7 +590,8 @@ export async function main(argv = process.argv.slice(2)) {
         to: typeof flags.to === 'string' ? flags.to : undefined,
         date: typeof flags.date === 'string' ? flags.date : undefined,
         repo: typeof flags.repo === 'string' ? flags.repo : undefined,
-        prs: flags['no-prs'] !== true
+        prs: flags['no-prs'] !== true,
+        excludeUpstream: flags['exclude-upstream'] === true
     });
 
     if (flags.json) {

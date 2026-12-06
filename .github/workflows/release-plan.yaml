@@ -50,7 +50,7 @@ jobs:
                   GITHUB_TOKEN: ${{ github.token }}
               run: |
                   set -euo pipefail
-                  node server/scripts/release-plan.js --json > plan.json
+                  node server/scripts/release-plan.js --json --exclude-upstream > plan.json
                   cat plan.json
                   echo "has=$(node -p "require('./plan.json').hasChanges")" >> "$GITHUB_OUTPUT"
 
@@ -70,7 +70,7 @@ jobs:
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
                   git checkout -B release/next
-                  node server/scripts/release-plan.js --write > /dev/null
+                  node server/scripts/release-plan.js --write --exclude-upstream > /dev/null
                   node server/scripts/release-plan.js --notes "$tag" > release-notes.md
                   git add CHANGELOG.md server/VERSION
                   git commit -m "Release $tag"
