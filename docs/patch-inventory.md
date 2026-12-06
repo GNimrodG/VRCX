@@ -190,6 +190,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/views/Sidebar/components/__tests__/FriendItem.test.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Sidebar/components/FriendItem.vue` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Sidebar/Sidebar.vue` | [notifications](patch-inventory/notifications.md), [friends-and-users](patch-inventory/friends-and-users.md) |
+| `src/views/Tools/Gallery.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/views/Tools/dialogs/AutoChangeStatusDialog.vue` | [notifications](patch-inventory/notifications.md) |
 | `src/views/Tools/dialogs/RegistryBackupDialog.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/vite.config.js` | [split-seams](patch-inventory/split-seams.md), [startup-and-host-os](patch-inventory/startup-and-host-os.md) |

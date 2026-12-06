@@ -183,6 +183,8 @@
         "search_no_results": "No results found",
         "search_min_chars": "Type at least 2 characters",
         "search_categories": "Search for...",
+        "search_recent": "Recent",
+        "search_clear_history": "Clear history",
         "search_scope_all": "Name, memo & note",
         "search_scope_avatars": "Own & favorites",
         "search_scope_worlds": "Own & favorites",
@@ -277,7 +279,12 @@
         },
         "feed": {
             "favorites_only_tooltip": "Filter favorites only",
+            "date_filter_tooltip": "Filter by date range",
             "search_placeholder": "Search",
+            "user_filter_placeholder": "Exclude users",
+            "user_filter_selected": "Excluded",
+            "exclude_user": "Hide from feed",
+            "bio_time_inaccurate": "Bio changes are detected when VRCX next refreshes this user, so the time shown may not match when the bio was actually changed.",
             "filters": {
                 "GPS": "GPS",
                 "Online": "Online",
@@ -543,6 +550,9 @@
                 },
                 "twitchdrop": {
                     "fulfilled": "Twitch Drop Fulfilled"
+                },
+                "hypetrain": {
+                    "reward": "Hype Train Reward"
                 }
             }
         },
@@ -1630,8 +1640,12 @@
                 "sorting": {
                     "alphabetical": "Alphabetical",
                     "members": "Members",
-                    "in_game": "In-Game Order"
+                    "in_game": "In-Game Order",
+                    "visibility": "Visibility"
                 },
+                "group_by_visibility": "Group by visibility",
+                "reset_order": "Reset Order",
+                "reset_order_confirm": "Save the current sort as your in-game group order? This replaces your existing order.",
                 "leave_group_tooltip": "Leave Group"
             },
             "worlds": {
@@ -1987,6 +2001,12 @@
             "icon": "Icon",
             "select_image": "Select Image",
             "clear_image": "Clear Image",
+            "nameplate": "Nameplate Banner",
+            "nameplate_anchor": "Anchor",
+            "nameplate_anchor_centered": "Centered",
+            "nameplate_anchor_anchored": "Bottom-left anchored",
+            "nameplate_templates": "Templates:",
+            "upload_image": "Upload Image",
             "saving": "Saving...",
             "save": "Save Changes",
             "create": "Create Group",
@@ -2539,7 +2559,6 @@
             "clear_errors": "Clear Errors"
         },
         "gallery_icons": {
-            "header": "Manage Photos, Icons, Emojis and Stickers",
             "recommended_image_size": "Recommended image size",
             "gallery": "Photos",
             "icons": "Icons",
@@ -2547,7 +2566,44 @@
             "stickers": "Stickers",
             "prints": "Prints",
             "inventory": "Inventory",
+            "show_vrc_emojis": "Show VRChat emojis",
+            "show_vrc_stickers": "Show VRChat stickers",
+            "upload_drop_hint": "Drop an image here or click to select",
+            "upload_crop": "Crop",
+            "emoji_upload": {
+                "header": "Upload Emoji"
+            },
+            "sticker_upload": {
+                "header": "Upload Sticker"
+            },
+            "print_upload": {
+                "header": "Upload Print"
+            },
+            "emoji_slots": {
+                "header": "Emoji Slots",
+                "save": "Save",
+                "game_running_locked": "Close VRChat to edit emoji slots.",
+                "your_items": "Your emojis",
+                "vrchat_items": "VRChat emojis",
+                "over_limit": "Too many emojis, remove some to save",
+                "saved": "Emoji slots saved",
+                "save_failed": "Failed to save emoji slots",
+                "unknown_item": "Unknown emoji"
+            },
+            "sticker_slots": {
+                "header": "Sticker Slots",
+                "save": "Save",
+                "game_running_locked": "Close VRChat to edit sticker slots.",
+                "your_items": "Your stickers",
+                "vrchat_items": "VRChat stickers",
+                "over_limit": "Too many stickers, remove some to save",
+                "saved": "Sticker slots saved",
+                "save_failed": "Failed to save sticker slots",
+                "unknown_item": "Unknown sticker"
+            },
             "all_types": "All types",
+            "show_archived": "Archived",
+            "new_item": "New",
             "refresh": "Refresh",
             "upload": "Upload",
             "clear": "Clear",
@@ -2556,10 +2612,15 @@
             "emoji_animation_fps": "FPS:",
             "emoji_animation_frame_count": "Frame Count:",
             "emoji_loop_pingpong": "Loop PingPong",
+            "emoji_loop_pingpong_tooltip": "Play the animation forwards then backwards, instead of restarting from the first frame",
             "flipbook_info": "Select a 1024x1024 PNG spritesheet to use as an animated emoji, available frame grid sizes: 4, 16 or 64 (max FPS 64, max frames 64)",
             "note": "Note",
-            "crop_print_border": "Crop Print Border",
+            "crop_print_border": "Auto Crop Print Border",
             "consume_bundle": "Consume",
+            "archive": "Archive",
+            "unarchive": "Unarchive",
+            "archived": "Item archived",
+            "unarchived": "Item unarchived",
             "item": "Item",
             "sticker": "Sticker",
             "drone_skin": "Drone Skin",
@@ -2625,6 +2686,14 @@
             "col_match": "Match",
             "col_author": "Author",
             "back_to_results": "Back to {count} results",
+            "view_detail": "Detail view",
+            "view_grid": "Grid view",
+            "view_table": "Table view",
+            "category_photos": "Photos",
+            "category_prints": "Prints",
+            "category_stickers": "Stickers",
+            "category_emoji": "Emoji",
+            "no_images": "No images found",
             "result_count": "{count} results"
         },
         "set_world_tags": {
@@ -3510,6 +3579,7 @@
         "unfriend": "is no longer your friend",
         "trust_level": "Trust level is now {trustLevel}",
         "display_name": "changed their name to {displayName}",
+        "bio": "updated their bio",
         "group_announcement_title": "Group Announcement",
         "group_event_created_title": "Group Event Created",
         "group_event_starting_title": "Group Event Starting",

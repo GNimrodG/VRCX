@@ -197,6 +197,38 @@ const IMPLEMENTED = {
             return;
         }
         window.open(parsed.href, '_blank', 'noopener,noreferrer');
+    },
+    // Upstream's screenshot-metadata editor (2026-12-07 sync) and the VR slot
+    // registry keys are local-machine capabilities: a browser tab has no folder
+    // to scan, no screenshot files to read, and no VRChat registry to write.
+    // These are the smallest honest answers rather than the Proxy's throwing
+    // fallback, since several call sites sit on page setup and do not catch.
+    // The JSON-shaped ones mirror the native methods' own string returns, which
+    // their call sites `JSON.parse`; `false` is what a failed registry write
+    // returns natively.
+    async GetScreenshotFolderFiles() {
+        return '[]';
+    },
+    async GetScreenshotMetadata() {
+        return '{}';
+    },
+    async GetExtraScreenshotData() {
+        return '{}';
+    },
+    async GetScreenshotThumbnail() {
+        return '';
+    },
+    async GetLastScreenshot() {
+        return '';
+    },
+    async GetLastUGCImage() {
+        return '';
+    },
+    async GetImageBase64() {
+        return '';
+    },
+    async SetVRChatRegistryKey() {
+        return false;
     }
 };
 

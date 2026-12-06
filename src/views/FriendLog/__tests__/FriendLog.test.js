@@ -98,6 +98,11 @@ vi.mock('../../../components/ui/input-group', () => ({
         props: ['modelValue'],
         emits: ['update:modelValue'],
         template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+    },
+    InputGroupSearch: {
+        props: ['modelValue'],
+        emits: ['update:modelValue'],
+        template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
     }
 }));
 

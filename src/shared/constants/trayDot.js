@@ -64,6 +64,7 @@ const registry = {
     'group.queueReady': notification('groups'),
     'group.event.created': notification('groups'),
     'group.event.starting': notification('groups'),
+    'hypetrain.reward': notification('groups'),
 
     // Moderation
     'moderation.warning.group': notification('moderation'),

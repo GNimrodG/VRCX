@@ -107,6 +107,7 @@ export const useNotificationsSettingsStore = defineStore('NotificationsSettings'
             Offline: 'VIP',
             GPS: 'Off',
             Status: 'Off',
+            Bio: 'Off',
             invite: 'Friends',
             requestInvite: 'Friends',
             inviteResponse: 'Friends',
@@ -151,6 +152,7 @@ export const useNotificationsSettingsStore = defineStore('NotificationsSettings'
             Offline: 'Friends',
             GPS: 'Friends',
             Status: 'Friends',
+            Bio: 'Off',
             invite: 'Friends',
             requestInvite: 'Friends',
             inviteResponse: 'Friends',
@@ -509,6 +511,11 @@ export const useNotificationsSettingsStore = defineStore('NotificationsSettings'
             }
             configRepository.setString('sharedFeedFilters', JSON.stringify(sharedFeedFilters.value));
             configRepository.remove('VRCX_queueReadyAlarm');
+        }
+        if (!sharedFeedFilters.value.noty.Bio) {
+            sharedFeedFilters.value.noty.Bio = 'Off';
+            sharedFeedFilters.value.wrist.Bio = 'Off';
+            sharedFeedFilters.value.alarm.Bio = 'Off';
         }
     }
     function setNotificationTTSVoice(index) {

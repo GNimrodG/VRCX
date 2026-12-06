@@ -54,7 +54,9 @@ vi.mock('lucide-vue-next', () => ({
     ArrowRight: 'ArrowRight',
     ArrowUpDown: 'ArrowUpDown',
     ChevronDown: 'ChevronDown',
-    ChevronRight: 'ChevronRight'
+    ChevronRight: 'ChevronRight',
+    EyeOff: 'EyeOff',
+    Info: 'Info'
 }));
 
 import { columns } from '../columns.jsx';

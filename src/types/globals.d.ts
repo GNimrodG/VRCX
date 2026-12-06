@@ -197,6 +197,10 @@ declare global {
         GetColourBulk(userIds: string[]): Promise<Record<string, number>>;
         SetAppLauncherSettings(enabled: boolean, killOnExit: boolean, runProcessOnce: boolean): Promise<void>;
         GetScreenshotBase64(path: string): Promise<string | null>;
+        GetImageBase64(path: string): Promise<string | null>;
+        GetScreenshotFolderFiles(path: string): Promise<string>;
+        GetLastUGCImage(ugcFolderPath: string, category: string): Promise<string | null>;
+        GetScreenshotThumbnail(path: string): Promise<string | null>;
         GetAudioBase64(path: string): Promise<string | null>;
         TryOpenInstanceInVrc(launchUrl: string): Promise<boolean>;
 

@@ -36,9 +36,21 @@ vi.mock('@/components/ui/command', async () => {
 
 vi.mock('../../stores/quickSearch', () => ({
     useQuickSearchStore: () => ({
+        historyResults: [],
         setQuery: (...args) => mocks.setQuery(...args)
     })
 }));
+
+// Upstream's QuickSearchSync now reads the highlighted item from the enclosing
+// Listbox (reka-ui); the test mounts it standalone, so supply that context.
+vi.mock('reka-ui', async (importOriginal) => {
+    const actual = await importOriginal();
+    const { ref } = await import('vue');
+    return {
+        ...actual,
+        injectListboxRootContext: () => ({ highlightedElement: ref(null) })
+    };
+});
 
 import QuickSearchSync from '../QuickSearchSync.vue';
 

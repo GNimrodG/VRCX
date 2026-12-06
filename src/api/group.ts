@@ -46,6 +46,7 @@ import type {
     GroupGallery,
     GroupGalleryImage,
     GroupMember,
+    GroupNameplate,
     GroupPermission,
     GroupPost,
     GroupRole,
@@ -72,6 +73,7 @@ import type {
     UpdateGroupRepresentation,
     UpdateGroupRequest,
     UpdateGroupRoleRequest,
+    UploadGroupNameplateImageRequest,
     UserAllGroupPermissions
 } from 'vrchat';
 import type { Json, VrcxGroup } from '../types/vrcx';
@@ -1099,6 +1101,31 @@ const groupReq = {
                 json,
                 params
             };
+            return args;
+        });
+    },
+
+    uploadGroupNameplateImage(
+        imageData: string,
+        groupId: string,
+        params: Omit<UploadGroupNameplateImageRequest, 'file'>
+    ): Promise<{
+        json: Json<GroupNameplate>;
+        params: Omit<UploadGroupNameplateImageRequest, 'file'>;
+        ref: VrcxGroup;
+    }> {
+        return request(`groups/${groupId}/nameplate/image`, {
+            uploadImage: true,
+            matchingDimensions: false,
+            postData: JSON.stringify(params),
+            imageData
+        }).then((json) => {
+            const args = {
+                json,
+                params,
+                ref: applyGroup({ id: groupId, ...json })
+            };
+            refetchActiveGroupScope(groupId);
             return args;
         });
     },
