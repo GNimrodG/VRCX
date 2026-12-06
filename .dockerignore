@@ -17,6 +17,10 @@ src-electron
 Installer
 README
 *.md
+# The Change Log dialog imports the fork changelog with `?raw`, so the web
+# build stage needs this one markdown file even though the rest are junk to
+# both stages.
+!CHANGELOG.md
 
 .vscode
 .idea
