@@ -106,6 +106,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src-electron/overlayShm.js` | [windows-native-dotnet](patch-inventory/windows-native-dotnet.md) |
 | `src-electron/preload.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md), [split-seams](patch-inventory/split-seams.md), [updater](patch-inventory/updater.md), [notifications](patch-inventory/notifications.md) |
 | `src-electron/windowsUpdateScript.js` | [updater](patch-inventory/updater.md) |
+| `src-electron/zoom.js` | [other-features](patch-inventory/other-features.md) |
 | `src/**/__tests__/**` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
 | `src/api/avatar.ts` | [split-seams](patch-inventory/split-seams.md) |
 | `src/api/entityCache.ts` | [split-seams](patch-inventory/split-seams.md) |
@@ -149,6 +150,8 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/shared/utils/avatarPerformance.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/hostOs.js` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/shared/utils/vrcBackup.js` | [other-features](patch-inventory/other-features.md) |
+| `src/shared/utils/zoom.js` | [other-features](patch-inventory/other-features.md) |
+| `src/shared/utils/__tests__/zoom.test.js` | [other-features](patch-inventory/other-features.md) |
 | `src/stores/__tests__/activity.test.js` | [other-features](patch-inventory/other-features.md) |
 | `src/stores/activity.js` | [other-features](patch-inventory/other-features.md), [split-seams](patch-inventory/split-seams.md) |
 | `src/stores/currentInstance.js` | [current-instance](patch-inventory/current-instance.md) |

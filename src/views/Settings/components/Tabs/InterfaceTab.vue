@@ -80,7 +80,7 @@
                     @update:modelValue="setZoomLevel">
                     <NumberFieldContent>
                         <NumberFieldDecrement />
-                        <NumberFieldInput />
+                        <NumberFieldInput @blur="getZoomLevel" />
                         <NumberFieldIncrement />
                     </NumberFieldContent>
                 </NumberField>
@@ -489,6 +489,7 @@
     import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
     import { getLanguageName, languageCodes } from '@/localization';
     import { APP_CJK_FONT_PACKS, APP_FONT_CONFIG, APP_FONT_DEFAULT_KEY, APP_FONT_FAMILIES } from '@/shared/constants';
+    import { clampZoomPercent, percentToZoomLevel, zoomLevelToPercent } from '@/shared/utils/zoom';
     import { Button } from '@/components/ui/button';
     import { storeToRefs } from 'pinia';
     import { toast } from 'vue-sonner';
@@ -783,10 +784,14 @@
     }
 
     async function getZoomLevel() {
-        zoomLevel.value = ((await AppApi.GetZoom()) + 10) * 10;
+        zoomLevel.value = zoomLevelToPercent(await AppApi.GetZoom());
     }
 
     function setZoomLevel() {
-        AppApi.SetZoom(zoomLevel.value / 10 - 10);
+        // The field updates on every keystroke, so only the value sent gets
+        // clamped; `getZoomLevel` on blur brings the field itself back in line
+        // with what was applied (5000% used to be applied as 180% while the
+        // field kept showing 5000%).
+        AppApi.SetZoom(percentToZoomLevel(clampZoomPercent(zoomLevel.value)));
     }
 </script>

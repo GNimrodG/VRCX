@@ -434,6 +434,7 @@
     import { TooltipWrapper } from '@/components/ui/tooltip';
     import { useI18n } from 'vue-i18n';
     import { openExternalLink } from '@/shared/utils/appActions';
+    import { clampZoomPercent, percentToZoomLevel, zoomLevelToPercent } from '@/shared/utils/zoom';
     import { wsState } from '@/services/websocket';
 
     import dayjs from 'dayjs';
@@ -770,12 +771,15 @@
     }
 
     async function getZoomLevel() {
-        zoomLevel.value = Math.round(((await AppApi.GetZoom()) + 10) * 10);
+        zoomLevel.value = zoomLevelToPercent(await AppApi.GetZoom());
     }
 
     function setZoomLevel() {
         zoomEditing.value = false;
-        AppApi.SetZoom(zoomLevel.value / 10 - 10);
+        // The main process clamps the level to -7..8, so a typed 5000% was
+        // applied as 180% while the field kept showing 5000%.
+        zoomLevel.value = clampZoomPercent(zoomLevel.value);
+        AppApi.SetZoom(percentToZoomLevel(zoomLevel.value));
     }
 
     async function toggleZoomEdit() {
