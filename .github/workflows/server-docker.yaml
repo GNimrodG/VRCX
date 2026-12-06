@@ -14,6 +14,18 @@ on:
             - 'Version'
             - '.dockerignore'
             - '.github/workflows/server-docker.yaml'
+            # Everything else the image copies into its web-client stage. The
+            # dependency manifests matter as much as src/**: a missing direct
+            # dependency only shows up in this build (the desktop bundle and CI
+            # can resolve it by luck), and the changelog is imported with ?raw.
+            - 'package.json'
+            - 'pnpm-lock.yaml'
+            - 'pnpm-workspace.yaml'
+            - 'client-web/**'
+            - 'client-desktop/**'
+            - 'images/**'
+            - 'build-scripts/**'
+            - 'CHANGELOG.md'
     pull_request:
         branches:
             - main
@@ -23,6 +35,14 @@ on:
             - 'Version'
             - '.dockerignore'
             - '.github/workflows/server-docker.yaml'
+            - 'package.json'
+            - 'pnpm-lock.yaml'
+            - 'pnpm-workspace.yaml'
+            - 'client-web/**'
+            - 'client-desktop/**'
+            - 'images/**'
+            - 'build-scripts/**'
+            - 'CHANGELOG.md'
     workflow_dispatch:
 
 env:
