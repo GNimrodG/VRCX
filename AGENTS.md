@@ -296,7 +296,7 @@ These break the split *without* producing a merge conflict. Check every one.
 - [ ] **New npm dependency in the server's closure?** Add to `server/package.json` *and* root, or the container fails at runtime while dev works. `node server/scripts/check-deps.js` catches version mismatches.
 - [ ] **New browser global used at module or store-setup scope?** Fails at import time in Node, not call time. See §3.7.
 - [ ] **A `database.*` method now returns a `Map`/`Set`?** `JSON.stringify` silently drops them (`{}`); `server/src/http-server.js`'s `sendJson` replacer already converts both to arrays generically, but confirm the new method is actually routed through `sendJson`.
-- [ ] **Reset `server/VERSION` to `1.0` — but only if `Version` (the repo-root file) actually changed.** The reset exists because the synced-to tag changes the *major* component of the next server/Docker release version (§10's "Server/Docker versioning"), restarting the fork's own MINOR.PATCH counter against the new base. Syncing to `master` HEAD (§6, "syncing to master HEAD instead") without a new dated upstream tag leaves `Version` unchanged — found live (2026-08-25): resetting to `1.0` in that case would tag a `v<same-major>.1.0` that's *already been used* by a much earlier release under the same base, since the major component didn't actually move. When `Version` didn't change, keep bumping the existing MINOR/PATCH counter instead, per the ordinary "Cutting a release" rule below.
+- [ ] **`Version` (the repo-root file) changed?** Nothing to reset: since 2026-12-06 the release planner (`server/scripts/release-plan.js`, run by the Release Plan workflow) takes the major from `Version` and restarts the counter at `<new-date>.1.0` when it differs from the last tag's major. The release PR shows the new base. A sync to `master` HEAD without a new dated upstream tag leaves `Version` unchanged, so the counter keeps counting (before this, resetting to `1.0` by hand there could re-use a much earlier release under the same base — found live 2026-08-25).
 
 ### 6.3 Verify before pushing the merge
 
@@ -377,4 +377,4 @@ All six phases plus TOTP auth, the desktop multi-server switcher, the Groups-sid
 
 **Full guide: [`docs/release.md`](docs/release.md)** — Dockerfile design, `<vrcx-date>.<minor>.<patch>` versioning (MINOR = needs server redeploy, PATCH = client-only), the "Cutting a release" steps, and desktop release artifacts/signing. Read it before tagging a release or touching `server/VERSION`, `server-docker.yaml` or `desktop-release.yaml`.
 
-Quick rule: after an upstream sync, reset `server/VERSION` to `1.0` only if the repo-root `Version` file changed (§6.2).
+Quick rule: versions are derived, not chosen — merge the open `release/next` PR (Release Plan) and `release-publish.yaml` tags the merge commit and starts both release builds; after an upstream sync the planner restarts at `<new Version>.1.0` on its own (§10's "Cutting a release").

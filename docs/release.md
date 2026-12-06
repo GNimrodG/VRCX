@@ -10,11 +10,13 @@
 
 **The release version is real semver with the VRCX base as the major component**: `<vrcx-date-no-dots>.<minor>.<patch>` — e.g. `20260718.1.0` for the first fork release built against VRCX 2026.07.18. The VRCX version is the version, not a footnote buried in build metadata (an earlier iteration of this scheme did exactly that, `<fork>+vrcx.<vrcx>`, and got corrected before it ever shipped for burying the one thing this was supposed to surface).
 
-**MINOR and PATCH mean something specific, not just "two counters"** (changed 2026-08-25 from a single always-`.0` fork-build counter): MINOR bumps on any change that needs **this server container itself redeployed/restarted** to take effect — `server/**`, the shared `src/services/**` data layer, a DB schema/migration change, anything that changes what the server actually does or serves. PATCH bumps on a **client-only** change — desktop/web UI, `src-electron/**`, `client-desktop/**`, `Dotnet/AppApi/Electron/**` — that needs no server change at all, and resets to `0` on the next MINOR bump. This distinction is what the desktop auto-updater (§9's fork-updater write-up) actually relies on: see "Desktop client version matching" below. Deciding which one a given change is is a judgment call at release-cut time, not something derivable mechanically — when in doubt, a MINOR bump is always safe (it just means an unnecessary redeploy), a PATCH bump for something that actually touched the server is not.
+**MINOR and PATCH mean something specific, not just "two counters"** (changed 2026-08-25 from a single always-`.0` fork-build counter): MINOR bumps on any change that needs **this server container itself redeployed/restarted** to take effect — `server/**`, the shared `src/services/**` data layer, a DB schema/migration change, anything that changes what the server actually does or serves. PATCH bumps on a **client-only** change — desktop/web UI, `src-electron/**`, `client-desktop/**`, `Dotnet/AppApi/Electron/**` — that needs no server change at all, and resets to `0` on the next MINOR bump. This distinction is what the desktop auto-updater (§9's fork-updater write-up) actually relies on: see "Desktop client version matching" below.
+
+The bump is **derived from the changed files**, not chosen: `server/scripts/release-plan.js` runs in the **Release Plan** workflow, classifies every change since the last tag, and computes the next version. Anything the server executes is MINOR; the explicit client-only directories (`src/components/**`, `src/views/**`, `src-electron/**`, `Dotnet/**`, the client shims, …) are PATCH; anything unrecognised counts as server, because an unnecessary redeploy is cheap and a client-only build shipped against unbumped server code is not. A change to the root `Version` file restarts the counter at `<new-date>.1.0`. Docs, tests and release tooling do not produce a release at all.
 
 Two source files, two different reasons to change:
 
-- **`server/VERSION`** — this fork's own release counter, now `<minor>.<patch>` (e.g. `20.3`), not a bare integer. Bumped on every server/Docker release that's worth tagging, per the MINOR/PATCH rule above; **reset to `1.0` on every upstream sync** (§6), since a new VRCX base restarts the count. `server/src/globals.js`'s `readForkVersion()` reads it; `readForkMinorVersion(forkVersion)` pulls out just the MINOR half, for the auto-updater's "same MINOR, any PATCH" matching below.
+- **`server/VERSION`** — this fork's own release counter, now `<minor>.<patch>` (e.g. `20.3`), not a bare integer. Written by the release planner as part of the release PR, per the derived MINOR/PATCH rule above; **it restarts at `1.0` on a new upstream base by itself** (the planner takes the major from `Version`), so there is nothing to reset manually on an upstream sync (§6). `server/src/globals.js`'s `readForkVersion()` reads it; `readForkMinorVersion(forkVersion)` pulls out just the MINOR half, for the auto-updater's "same MINOR, any PATCH" matching below.
 - **`Version`** (repo root, existing, untouched) — upstream's own date tag, already the source of truth for the Electron client's version stamp and the real VRChat user-agent string (`readVersion()` — do not repurpose that function for this).
 
 `buildServerVersion(forkVersion, vrcxVersion)` (`server/src/globals.js`) combines them — strips `Version`'s dots (`2026.07.18` → `20260718`) and joins as `<that>.<forkVersion>`, where `forkVersion` already carries both the MINOR and PATCH components. Safe as a bare semver major with no leading-zero problem for the foreseeable future (the leading digit is the year's own leading digit, non-zero until year 10000), and — being fixed-width `YYYYMMDD` — it also sorts correctly as a plain integer across dates, so nothing downstream needs real semver-aware comparison to get "which is newer" right. Printed by `pnpm run server -- info` (`server version` line, alongside the dotted `Version` for readability) and baked into the image as the `org.opencontainers.image.version` label (`server/Dockerfile`'s `SERVER_VERSION` build `ARG`, computed the same way in `.github/workflows/server-docker.yaml`'s `version` step — shell `tr -d '.'` mirroring the JS `replaceAll('.', '')`).
@@ -37,21 +39,77 @@ The desktop auto-updater (`server/src/update-release.js`'s `getUpdateInfo()`, §
 
 #### Cutting a release
 
-1. `cat server/VERSION` (now `<minor>.<patch>`) — decide MINOR vs PATCH per the rule above, then:
-   - **New upstream sync** (§6): set it to `1.0`.
-   - **Server-requiring change (MINOR bump):** increment the first number, reset the second to `0` — e.g. `20.3` → `21.0`.
-   - **Client-only change (PATCH bump):** increment only the second number — e.g. `20.3` → `20.4`.
-2. Compute the tag: `echo "v$(cat Version | tr -d '.').$(cat server/VERSION)"` — e.g. `v20260718.21.0` or `v20260718.20.4`.
-3. Commit the `server/VERSION` bump on `main` first, then tag _that_ commit and push both:
+The version is derived, not typed. `server/scripts/release-plan.js` classifies
+every change since the last fork tag by the files it touches, and the **Release
+Plan** workflow (`.github/workflows/release-plan.yaml`) keeps one open
+`release/next` PR with the next version and its changelog section, updated after
+every push to `main`.
+
+> The Release Plan workflow needs the repository setting **"Allow GitHub Actions
+> to create and approve pull requests"** (Settings → Actions → General). The
+> branch push works without it, but `gh pr create` fails.
+
+1. **Review the release PR** (`gh pr list --head release/next`). The title is
+   `Release v<date>.<minor>.<patch>` and the body is exactly the section that
+   becomes the GitHub release body: merged PRs with their links and author
+   profiles, split by deployability. MINOR when anything the server executes
+   changed, PATCH when only client code changed, `<new-date>.1.0` when the root
+   `Version` changed; the rules and the client-only allowlist live in
+   `server/scripts/release-plan.js` and are pinned by
+   `server/test/release-plan.test.js`. A change confined to docs, tests or
+   release tooling produces no release PR at all.
+2. **Merge it.** `.github/workflows/release-publish.yaml` tags the merge commit
+   and dispatches `server-docker.yaml` and `desktop-release.yaml` on that tag —
+   a tag pushed with `GITHUB_TOKEN` starts no workflows, so it dispatches
+   explicitly, the same way Release Tag below does. The tag points at the
+   reviewed commit, so the tagged `CHANGELOG.md` section and the computed
+   `server/VERSION` are what get built.
+3. Watch it: `gh run list --workflow=server-docker.yaml` /
+   `gh run list --workflow=desktop-release.yaml` — the server job runs the same
+   tests/build/smoke tests as every `main` push again for the tag, then publishes
+   the tags above.
+4. If the tag is never created (the Release Publish run failed before its push,
+   or a release is needed while Actions is unavailable), fix forward: bump
+   `server/VERSION` by hand and push the tag yourself (step 5). A failure *after*
+   the tag exists but before the publish step is still safe to fix forward with
+   `git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`, fix, re-tag, re-push
+   — verify via the run log, not by assumption. Once the tag has reached the
+   publish step, treat it as immutable instead and cut a new release.
+5. **Hand-cut tags still work.** Set `server/VERSION` yourself (the old rule:
+   MINOR for a server change, PATCH for client-only, `1.0` after a sync), then:
    ```bash
-   git tag -a v20260718.21.0 -m "..."
-   git push origin v20260718.21.0
+   tag="v$(tr -d '.\n' < Version).$(tr -d '\n' < server/VERSION)"
+   git tag -a "$tag" -m "Release $tag"
+   git push origin "$tag"
    ```
-4. Watch it: `gh run list --workflow=server-docker.yaml` / `gh run watch <run-id>` — the same job that runs on every `main` push (tests, build, smoke tests) runs again for the tag push, then publishes the tags above.
-5. If a tag push fails before the publish step (nothing was pushed to GHCR under it — verify via the run log, not by assumption), it's safe to fix forward and move the tag: `git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`, fix, re-tag, re-push. Once a tag push has actually reached the publish step, treat it as immutable instead — cut a new release rather than moving it.
-   **No way to push tags from a checkout?** Merge the `server/VERSION` bump, then run the **Release Tag** workflow (`.github/workflows/release-tag.yaml`) from the Actions tab on `main`. It computes the tag as in step 2, pushes it, and dispatches `server-docker.yaml` and `desktop-release.yaml` on that tag ref (a `GITHUB_TOKEN` tag push alone triggers neither). It fails if the tag already exists. Don't also push the tag by hand.
-6. The same tag push also triggers `.github/workflows/desktop-release.yaml` (below) — watch it the same way, `gh run list --workflow=desktop-release.yaml`.
-7. **A PATCH-only release needs no server redeploy** — the operator running the previous MINOR's container can leave it exactly as-is; connected desktop clients pick up the new PATCH on their own next connect/switch (see "Desktop client version matching" above), and the running server swaps in the release's web client bundle on its next update check (see "Web client auto-updates" below), so browser clients catch up on their next page load too. Only a MINOR bump needs the container itself updated (`server/README.md`'s "Desktop client auto-updates").
+   **No way to push tags from a checkout?** Run the **Release Tag** workflow
+   (`.github/workflows/release-tag.yaml`) from the Actions tab on `main`: it
+   computes the tag the same way, pushes it, and dispatches both release
+   workflows (a `GITHUB_TOKEN` tag push alone triggers neither). It fails if the
+   tag already exists. Don't also push the tag by hand.
+6. The same tag push also triggers `.github/workflows/desktop-release.yaml`
+   (below) — watch it the same way, `gh run list --workflow=desktop-release.yaml`.
+7. **A PATCH-only release needs no server redeploy** — the operator running the
+   previous MINOR's container can leave it exactly as-is; connected desktop
+   clients pick up the new PATCH on their own next connect/switch (see "Desktop
+   client version matching" above), and the running server swaps in the
+   release's web client bundle on its next update check (see "Web client
+   auto-updates" below), so browser clients catch up on their next page load
+   too. Only a MINOR bump needs the container itself updated
+   (`server/README.md`'s "Desktop client auto-updates").
+
+#### Changelog and release body
+
+`CHANGELOG.md` at the repo root is fork-only, newest first: one section per
+release, split into "Requires a server redeploy" and "Client-only changes".
+Entries are merged PRs (`[#N](…) by [@author](…)`), grouped from the commits
+between tags — the planner asks the GitHub API which PR a commit came from, so
+no Conventional Commits are needed; a commit with no PR (a direct push on
+`main`) falls back to its subject and short hash. The Release Plan workflow
+writes it into the release PR, and `desktop-release.yaml` uses that section as
+the GitHub release body, falling back to a `git log` list only for tags cut
+outside the release PR. Upstream VRCX changes are deliberately absent: this is
+the fork's changelog on top of VRCX's own.
 
 #### Web client auto-updates
 
