@@ -95,6 +95,7 @@ For host-OS checks use `src/shared/utils/hostOs.js` (`isHostWindows()`/`isHostLi
 | `client-desktop/**` | ours | Desktop-agent shims + server-connection gate. Build docs: `client-desktop/README.md`. |
 | `server/src/api-keys*.js`, `public-api*.js` | ours | Opt-in external read-only API (`VRCX_API_ENABLED`) and its key-management page; see [`docs/external-api.md`](docs/external-api.md). |
 | `.github/workflows/server-docker.yaml`, `.dockerignore` | ours | Container build. New files, so no merge surface. |
+| `.github/CODEOWNERS` | ours | Marks the fork owner as code owner of every path, so the `main` ruleset's code-owner review is enforced for anyone but the owner. New file, so no merge surface. |
 | `CLAUDE.md` | ours | This file. |
 
 ---

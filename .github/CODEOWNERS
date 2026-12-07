@@ -1,0 +1,9 @@
+# Fork owner is the code owner of every path.
+#
+# The "Protect default branch" ruleset on `main` requires a code owner review,
+# so this makes that rule effective: a pull request from anyone else needs
+# @WentTheFox's approval before it can merge. It also keeps that true if write
+# access is ever granted again — the collaborators' role alone is what limits
+# merging today (merging requires write, and only the owner has it).
+*
+@WentTheFox
