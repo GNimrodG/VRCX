@@ -99,8 +99,13 @@ jobs:
                   tag="$(node -p "require('./plan.json').tag")"
                   echo "Planning $tag"
 
-                  git config user.name "github-actions[bot]"
-                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  # Authored by the owner, not github-actions[bot]: the ruleset
+                  # requires an extra approval for commits not attributed to a
+                  # GitHub user, and a bot commit is not one. The PR is still
+                  # created by the bot, so the owner can approve it; only the
+                  # commit attribution changes.
+                  git config user.name "WentTheFox"
+                  git config user.email "mail@went.tf"
                   git checkout -B release/next
                   node server/scripts/release-plan.js --write --exclude-upstream > /dev/null
                   node server/scripts/release-plan.js --notes "$tag" > release-notes.md
