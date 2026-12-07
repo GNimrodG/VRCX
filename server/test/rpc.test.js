@@ -4,7 +4,14 @@
  * test, not `database.js`/`config.js`'s real methods (covered by
  * `db.test.js`).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const { getUpdateInfo, checkForWebBundleUpdate } = vi.hoisted(() => ({
+    getUpdateInfo: vi.fn(async () => ({ available: false })),
+    checkForWebBundleUpdate: vi.fn(async () => {})
+}));
+vi.mock('../src/update-release.js', () => ({ getUpdateInfo }));
+vi.mock('../src/web-bundle.js', () => ({ checkForWebBundleUpdate }));
 
 import { dispatchRpc } from '../src/rpc.js';
 
@@ -118,6 +125,34 @@ describe('dispatchRpc', () => {
         });
         expect(result.ok).toBe(false);
         expect(result.error).toMatch(/unknown rpc target/i);
+    });
+
+    it('rejects every Object.prototype name as a target without touching the handle', async () => {
+        const handle = /** @type {any} */ (fakeHandle());
+        handle.close = vi.fn();
+        for (const target of Object.getOwnPropertyNames(Object.prototype)) {
+            const result = await dispatchRpc(handle, {
+                target,
+                method: 'close',
+                args: []
+            });
+            expect(result, target).toEqual({
+                ok: false,
+                error: `Unknown RPC target: ${JSON.stringify(target)}`
+            });
+        }
+        expect(handle.close).not.toHaveBeenCalled();
+    });
+
+    it('passes only force from the client to the update checks', async () => {
+        const result = await dispatchRpc(fakeHandle(), {
+            target: 'update',
+            method: 'getUpdateInfo',
+            args: [{ force: true, manual: true }]
+        });
+        expect(result.ok).toBe(true);
+        expect(getUpdateInfo).toHaveBeenCalledWith({ force: true });
+        expect(checkForWebBundleUpdate).toHaveBeenCalledWith({ force: true });
     });
 
     it('rejects an unknown method', async () => {
