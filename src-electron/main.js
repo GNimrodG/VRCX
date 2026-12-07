@@ -22,6 +22,7 @@ const { verifyWithCustomCa } = require('./customCaTrust');
 const { refreshWithRetry, isTransientStatus } = require('./sessionRetry');
 const { buildWindowsUpdateScript } = require('./windowsUpdateScript');
 const { applyZoomLevel, handleZoomCall } = require('./zoom');
+const { assertUpdateDownloadAllowed } = require('./updateDownloadGuard');
 const {
     getOverlayFrameTransport,
     getOverlayShmPath,
@@ -244,13 +245,51 @@ interopApi.getDotNetObject('LogWatcher').Init();
 interopApi.getDotNetObject('SystemMonitorElectron').Init();
 interopApi.getDotNetObject('AppApiVrElectron').Init();
 
+/**
+ * Fork: every `DownloadUpdate`, from the renderer, the agent channel or the
+ * pre-window updater, passes `updateDownloadGuard.js` first. Its URL and hash
+ * come from the server, so over plain HTTP they prove nothing on their own.
+ *
+ * @param {unknown} downloadUrl
+ * @param {string | null | undefined} connectionUrl The server the values came from
+ */
+function assertUpdateDownload(downloadUrl, connectionUrl) {
+    assertUpdateDownloadAllowed({
+        downloadUrl,
+        serverUrl: connectionUrl,
+        installedVersion: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch
+    });
+}
+
+/**
+ * `interopApi.callMethod` for calls that did not originate in this file
+ * (renderer IPC and the agent channel), with the update-download check.
+ *
+ * @param {unknown} className
+ * @param {unknown} methodName
+ * @param {unknown[]} args
+ */
+function callDotNetMethodChecked(className, methodName, args) {
+    if (methodName === 'DownloadUpdate') {
+        try {
+            assertUpdateDownload(args[0], serverUrl);
+        } catch (err) {
+            logFork(err.message);
+            throw err;
+        }
+    }
+    return interopApi.callMethod(className, methodName, args);
+}
+
 ipcMain.handle('callDotNetMethod', (event, className, methodName, args) => {
     // Fork: AppApiElectron's GetZoom/SetZoom are .NET stubs; zoom lives on the webContents.
     const zoom = handleZoomCall(event.sender, VRCXStorage, className, methodName, args);
     if (zoom.handled) {
         return zoom.value;
     }
-    return interopApi.callMethod(className, methodName, args);
+    return callDotNetMethodChecked(className, methodName, Array.isArray(args) ? args : []);
 });
 
 // #region | Phase 5: headless server connection (agent channel + RPC relay)
@@ -499,7 +538,7 @@ function connectAgentSocket() {
             return;
         }
         try {
-            const result = await interopApi.callMethod(className, methodName, Array.isArray(args) ? args : []);
+            const result = await callDotNetMethodChecked(className, methodName, Array.isArray(args) ? args : []);
             ws.send(JSON.stringify({ requestId, ok: true, result }));
         } catch (err) {
             ws.send(
@@ -1774,6 +1813,7 @@ async function checkAndInstallForkUpdateInner() {
     }, 300);
     try {
         const hashString = parseSha256Digest(asset.digest, asset.name);
+        assertUpdateDownload(asset.downloadUrl, defaultServer.url);
         await appApi.DownloadUpdate(asset.downloadUrl, hashString, asset.size);
     } catch (err) {
         logFork(`Fork update download failed: ${err?.message ?? err}`);
