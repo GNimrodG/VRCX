@@ -37,6 +37,7 @@
 import { createApiKey, listApiKeys, revokeApiKey, SCOPES } from './api-keys.js';
 import { getFreshEntity, getStoredEntity } from './entity-cache.js';
 import { log } from './log.js';
+import { decodeRpcValue } from './rpc-codec.js';
 import { getUpdateInfo } from './update-release.js';
 import { getStoredUser } from './user-cache.js';
 import { checkForWebBundleUpdate } from './web-bundle.js';
@@ -130,7 +131,8 @@ export async function dispatchRpc(handle, request, options = {}) {
             error: `Unknown RPC method: ${target}.${method}`
         };
     }
-    const callArgs = Array.isArray(args) ? args : [];
+    // Undo the client's Map/Set/undefined tags (`rpc-codec.js`).
+    const callArgs = Array.isArray(args) ? decodeRpcValue(args) : [];
 
     try {
         const result = await fn.apply(targetObject, callArgs);
