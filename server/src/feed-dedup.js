@@ -49,17 +49,36 @@
  * are invisible to it. A duplicate that repeats an event straddling a restart
  * is therefore written twice. The server is the only writer, so that is the
  * event in flight at restart and nothing else.
+ *
+ * Matching by caller. Each write knows who made it (`currentCaller()`: the
+ * server, or one id per client page from `X-Vrcx-Client`). A write matches:
+ *
+ * 1. a recent write by the same caller whose `created_at` is within 10 s: the
+ *    same flow run twice for one event; or
+ * 2. failing that, the oldest recent write (30 min) with the same content
+ *    that this caller has not already been matched to, whatever its
+ *    `created_at`: the same event, reported by another process.
+ *
+ * Rule 2 is what makes a client with a skewed clock, or one that handles a
+ * relayed frame late (a device resumed from sleep), still collapse onto the
+ * server's row: comparing the two `created_at` values, as the check used to,
+ * stored every event twice once they were more than 10 s apart. Each caller
+ * can be matched to a write once, so a real repeat (A to B, back, A to B
+ * again) still gets its own row from every caller.
  */
+
+import { currentCaller } from './rpc-caller.js';
 
 // Comfortably covers the sub-second gap observed between the two redundant
 // writes for the same event, without being wide enough to ever merge two
 // genuinely different real-world events for the same user.
 const DEDUP_WINDOW_SECONDS = 10;
 
-// How long a write is remembered, by the server's clock. The redundant writes
-// for one event arrive within about a second of each other; this only needs to
-// outlast that with a wide margin.
-const RECENT_RETENTION_MS = 60 * 1000;
+// How long a write is remembered, by the server's clock, for another caller to
+// match it. The redundant writes for one event usually arrive within a second
+// of each other, but a client that resumes from sleep handles the frames it
+// buffered minutes later.
+const RECENT_RETENTION_MS = 30 * 60 * 1000;
 
 /** @type {Record<string, { table: string, fields: (entry: object) => Record<string, unknown> }>} */
 const DEDUP_CONFIGS = {
@@ -118,8 +137,10 @@ const DEDUP_CONFIGS = {
             display_name: entry.displayName,
             previous_display_name: entry.previousDisplayName,
             trust_level: entry.trustLevel,
-            previous_trust_level: entry.previousTrustLevel,
-            friend_number: entry.friendNumber
+            previous_trust_level: entry.previousTrustLevel
+            // Not friend_number: each process counts friends itself, and a
+            // client that missed one friend-add numbers the next one a step
+            // behind the server.
         })
     }
 };
@@ -158,31 +179,38 @@ function dedupKey(table, scope, fields) {
 
 /**
  * Recent writes, keyed by table plus the scope and field values that must
- * match. Each record holds the `created_at` second it was written with and the
- * promise of the original write's result. One per installation: tests reopen
- * databases, which wraps the module-cached facade again, and two layers
- * sharing one memory would each wait on the other's write.
+ * match. Each record holds the callers matched to it so far, each with the
+ * `created_at` second it sent, and the promise of the original write's result.
+ * One per installation: tests reopen databases, which wraps the module-cached
+ * facade again, and two layers sharing one memory would each wait on the
+ * other's write.
  */
 class RecentWrites {
-    /** @type {Map<string, { seconds: number, writtenAt: number, result: Promise<any> }[]>} */
+    /** @type {Map<string, { writtenAt: number, callers: Map<string, number>, result: Promise<any> }[]>} */
     #byKey = new Map();
     #lastSweep = 0;
 
-    find(key, seconds, now) {
+    /** Finds the write this one repeats, and records `caller` as matched to it. */
+    find(key, seconds, caller, now) {
         this.#sweep(now);
         if (!Number.isFinite(seconds)) {
             // `strftime` gives NULL for an unparseable date, and NULL never matched.
             return null;
         }
-        return (
-            this.#byKey
-                .get(key)
-                ?.find(
-                    (record) =>
-                        now - record.writtenAt < RECENT_RETENTION_MS &&
-                        Math.abs(record.seconds - seconds) <= DEDUP_WINDOW_SECONDS
-                ) ?? null
+        const records = (this.#byKey.get(key) ?? []).filter(
+            (record) => now - record.writtenAt < RECENT_RETENTION_MS
         );
+        const sameCaller = records.find(
+            (record) =>
+                record.callers.has(caller) &&
+                Math.abs(record.callers.get(caller) - seconds) <= DEDUP_WINDOW_SECONDS
+        );
+        if (sameCaller) {
+            return sameCaller;
+        }
+        const otherCaller = records.find((record) => !record.callers.has(caller));
+        otherCaller?.callers.set(caller, seconds);
+        return otherCaller ?? null;
     }
 
     add(key, record) {
@@ -237,7 +265,8 @@ export function installFeedDedup(database, dbVars) {
                 config.fields(entry)
             );
             const seconds = toSeconds(entry.created_at);
-            const existing = recentWrites.find(key, seconds, now);
+            const caller = currentCaller();
+            const existing = recentWrites.find(key, seconds, caller, now);
             if (existing) {
                 let written;
                 try {
@@ -257,7 +286,7 @@ export function installFeedDedup(database, dbVars) {
             // Remembered before the write is awaited, so a duplicate that arrives
             // while it is in flight waits for it instead of writing again.
             const result = Promise.resolve().then(() => original(entry));
-            const record = { seconds, writtenAt: now, result };
+            const record = { writtenAt: now, callers: new Map([[caller, seconds]]), result };
             recentWrites.add(key, record);
             try {
                 return await result;
