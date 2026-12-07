@@ -123,6 +123,36 @@ export function waitForPipelineConnected({ timeoutMs = 30_000 } = {}) {
     return waitUntil(() => wsState.connected, timeoutMs, 'Timed out waiting for the pipeline to connect');
 }
 
+/** @type {WeakSet<object>} */
+const startedUpdateLoops = new WeakSet();
+
+/**
+ * Starts upstream's polling daemon (`src/stores/updateLoop.js`) unless it is
+ * already running for this store instance. Every server call site goes
+ * through here.
+ *
+ * Upstream's `updateLoop()` re-arms itself for ever
+ * (`setTimeout(() => updateLoop(), 1000)`, logged in or not) and has no
+ * "already running" flag, so a second call starts a second chain beside
+ * the first: both count down the same counters and every poll then goes
+ * out twice as often. The boot path and the session-restore retry
+ * (`scheduleSessionRestoreRetries`, reused by `superviseSession` after
+ * each runtime logout) both start it, so without this guard every
+ * recovered logout added one more chain for the life of the process.
+ *
+ * @param {{ updateLoop: { updateLoop: () => unknown } }} stores
+ * @returns {boolean} Whether this call started the loop
+ */
+export function startUpdateLoopOnce(stores) {
+    const store = stores.updateLoop;
+    if (startedUpdateLoops.has(store)) {
+        return false;
+    }
+    startedUpdateLoops.add(store);
+    store.updateLoop();
+    return true;
+}
+
 const RETRY_DELAYS_MS = [10_000, 30_000, 60_000];
 const RETRY_STEADY_STATE_MS = 5 * 60_000;
 
@@ -209,7 +239,7 @@ export async function scheduleSessionRestoreRetries(
                     message: err.message
                 });
             });
-            stores.updateLoop.updateLoop();
+            startUpdateLoopOnce(stores);
             return;
         }
         const delay = retryDelaysMs[attempt] ?? steadyStateMs;
