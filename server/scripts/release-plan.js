@@ -29,7 +29,11 @@
  * Changelog entries are grouped by pull request when a token is available
  * (`GITHUB_TOKEN`/`GH_TOKEN` plus `GITHUB_REPOSITORY`, which Actions provides),
  * so the notes name the merged PR and link its author's profile. Without one
- * (local runs, tests) the commits themselves are listed instead.
+ * (local runs, tests) the commits themselves are listed instead. GitHub only
+ * associates a commit with a PR that was *merged*; when that lookup finds
+ * nothing, the merge commit that brought the commit in is read for its
+ * `Merge pull request #N` subject, so a PR closed before its merge is still
+ * credited (see `mergePullRequestNumber`).
  *
  * Usage (from the repo root):
  *
@@ -159,9 +163,24 @@ function readRepoFile(file) {
     return readFileSync(path.join(REPO_ROOT, file), 'utf8').trim();
 }
 
-/** @param {string[]} args */
-function gitOutput(args) {
-    return execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+/** @param {string[]} args @param {string} [cwd] */
+function gitOutput(args, cwd = REPO_ROOT) {
+    return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+}
+
+/**
+ * @param {string} ancestor
+ * @param {string} descendant
+ * @param {string} cwd
+ * @returns {boolean}
+ */
+function isAncestor(ancestor, descendant, cwd) {
+    try {
+        execFileSync('git', ['merge-base', '--is-ancestor', ancestor, descendant], { cwd, stdio: 'ignore' });
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -250,40 +269,125 @@ function githubConfig({ repo, token, prs = true } = {}) {
 }
 
 /**
+ * @typedef {{ number: number, title: string, url: string, login: string | null }} PullRequestEntry
+ */
+
+/**
+ * @param {{ number: number, title: string, html_url: string, user?: { login?: string } | null }} pull
+ * @returns {PullRequestEntry}
+ */
+function pullEntry(pull) {
+    return {
+        number: pull.number,
+        title: pull.title,
+        url: pull.html_url,
+        login: pull.user?.login ?? null
+    };
+}
+
+/**
+ * @param {{ repo: string, token: string }} github
+ * @param {string} path e.g. `commits/<hash>/pulls`
+ * @returns {Promise<any>}
+ */
+async function githubGet(github, path) {
+    const response = await fetch(`https://api.github.com/repos/${github.repo}/${path}`, {
+        headers: {
+            accept: 'application/vnd.github+json',
+            authorization: `Bearer ${github.token}`,
+            'user-agent': 'vrcx-headless-release-plan'
+        }
+    });
+    if (!response.ok) {
+        throw new Error(`GitHub API answered ${response.status}`);
+    }
+    return response.json();
+}
+
+/**
  * The pull request a commit was merged in, if GitHub knows one.
+ *
+ * `null` means GitHub knows of no PR for the commit (a direct push, or a PR
+ * closed before its merge); `undefined` means the lookup itself failed, in
+ * which case the caller should not spend a second lookup per commit.
  *
  * @param {{ repo: string, token: string }} github
  * @param {string} hash
- * @returns {Promise<{ number: number, title: string, url: string, login: string | null } | null>}
+ * @returns {Promise<PullRequestEntry | null | undefined>}
  */
 async function fetchPullRequest(github, hash) {
     try {
-        const response = await fetch(`https://api.github.com/repos/${github.repo}/commits/${hash}/pulls`, {
-            headers: {
-                accept: 'application/vnd.github+json',
-                authorization: `Bearer ${github.token}`,
-                'user-agent': 'vrcx-headless-release-plan'
-            }
-        });
-        if (!response.ok) {
-            process.stderr.write(`GitHub API answered ${response.status} for ${hash}; using commit subjects.\n`);
-            return null;
-        }
-        const pulls = await response.json();
+        const pulls = await githubGet(github, `commits/${hash}/pulls`);
         const pull = Array.isArray(pulls) ? (pulls.find((entry) => entry.merged_at) ?? pulls[0]) : null;
-        if (!pull?.number) {
-            return null;
-        }
-        return {
-            number: pull.number,
-            title: pull.title,
-            url: pull.html_url,
-            login: pull.user?.login ?? null
-        };
+        return pull?.number ? pullEntry(pull) : null;
     } catch (err) {
         process.stderr.write(`GitHub lookup failed for ${hash} (${err.message}); using commit subjects.\n`);
+        return undefined;
+    }
+}
+
+/**
+ * A pull request by number: unlike `commits/<hash>/pulls`, this also answers
+ * for a PR that was closed without being merged.
+ *
+ * @param {{ repo: string, token: string }} github
+ * @param {number} number
+ * @param {Map<number, PullRequestEntry | null>} [cache]
+ * @returns {Promise<PullRequestEntry | null>}
+ */
+async function fetchPullRequestByNumber(github, number, cache) {
+    if (cache?.has(number)) {
+        return cache.get(number) ?? null;
+    }
+    let entry = null;
+    try {
+        entry = pullEntry(await githubGet(github, `pulls/${number}`));
+    } catch (err) {
+        process.stderr.write(`GitHub lookup failed for PR #${number} (${err.message}); using commit subjects.\n`);
+    }
+    cache?.set(number, entry);
+    return entry;
+}
+
+/**
+ * The PR number of the merge commit that brought `hash` into `to`'s
+ * first-parent history, read from git's standard
+ * `Merge pull request #N from ...` subject.
+ *
+ * This exists because GitHub only associates a commit with a PR that was
+ * *merged*: a PR closed before the local merge reached the base branch has no
+ * association, and the changelog then fell back to a bare hash (PR #29 in
+ * v20261114.15.0). The merge commit that landed it still names the PR.
+ *
+ * @param {string} hash
+ * @param {string} to
+ * @param {string} [cwd]
+ * @returns {number | null}
+ */
+export function mergePullRequestNumber(hash, to, cwd = REPO_ROOT) {
+    if (!isAncestor(hash, to, cwd)) {
         return null;
     }
+    // Merge commits after `hash` on a path to `to`, oldest first. The first
+    // that names a PR and that introduced `hash` into the first-parent line
+    // is the merge that brought it in. Requiring that it was *not* already in
+    // the first parent keeps a later merge from claiming a commit that had
+    // simply been pushed to the branch before.
+    const merges = gitOutput(['rev-list', '--ancestry-path', '--merges', '--reverse', `${hash}..${to}`], cwd)
+        .split('\n')
+        .filter(Boolean);
+    for (const merge of merges) {
+        const subject = gitOutput(['log', '-1', '--format=%s', merge], cwd).trim();
+        const match = /^Merge pull request #(\d+)\b/.exec(subject);
+        if (!match) {
+            continue;
+        }
+        const parents = gitOutput(['log', '-1', '--format=%P', merge], cwd).trim().split(' ');
+        if (parents.length >= 2 && isAncestor(hash, parents[1], cwd) && !isAncestor(hash, parents[0], cwd)) {
+            return Number(match[1]);
+        }
+    }
+    return null;
 }
 
 /**
@@ -430,6 +534,8 @@ export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = 
 
     /** @type {{ hash: string, subject: string, level: 'major' | 'server' | 'client' | 'none', pr: object | null }[]} */
     const changes = [];
+    /** @type {Map<number, PullRequestEntry | null>} */
+    const pullCache = new Map();
     for (const line of log.split('\n')) {
         const trimmed = line.trim();
         if (!trimmed) {
@@ -445,8 +551,16 @@ export async function planRelease({ from, to = 'HEAD', date, repo, token, prs = 
         if (level === 'none') {
             continue;
         }
-        const pr = github ? await fetchPullRequest(github, hash) : null;
-        changes.push({ hash, subject, level, pr });
+        let pr = github ? await fetchPullRequest(github, hash) : null;
+        if (github && pr === null) {
+            // GitHub has no merged PR for this commit. A PR closed before its
+            // merge still has one named by the merge commit that landed it.
+            const number = mergePullRequestNumber(hash, to);
+            if (number !== null) {
+                pr = await fetchPullRequestByNumber(github, number, pullCache);
+            }
+        }
+        changes.push({ hash, subject, level, pr: pr ?? null });
     }
 
     const units = groupUnits(changes);

@@ -12,7 +12,15 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { classifyFile, classifyFiles, formatEntry, groupUnits, nextVersion, parseForkTag } from '../scripts/release-plan.js';
+import {
+    classifyFile,
+    classifyFiles,
+    formatEntry,
+    groupUnits,
+    mergePullRequestNumber,
+    nextVersion,
+    parseForkTag
+} from '../scripts/release-plan.js';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../scripts/release-plan.js');
 /** @type {string[]} */
@@ -309,5 +317,60 @@ describe('planning against a repository', () => {
         expect(updated.indexOf('## v20261114.2.0')).toBeLessThan(updated.indexOf('## v20261114.1.1'));
         expect(readFileSync(path.join(dir, 'server/VERSION'), 'utf8')).toBe('2.0\n');
         expect(git('tag', '--list', 'v*')).toBe('v20261114.1.0');
+    });
+});
+
+/**
+ * The planner groups by the PR GitHub associates with a commit. A PR that was
+ * closed before its merge has none (PR #29 in v20261114.15.0), so the merge
+ * commit's standard subject is the fallback.
+ */
+describe('mergePullRequestNumber', () => {
+    it('names the PR whose merge brought the commit in', () => {
+        const { dir, git, commit } = makeRepo();
+        git('checkout', '-q', '-b', 'fix/thing');
+        write(dir, 'server/src/thing.js', 'export const x = 1;\n');
+        commit('Fix the thing');
+        const tip = git('rev-parse', 'HEAD');
+        git('checkout', '-q', 'main');
+        git('merge', '-q', '--no-ff', 'fix/thing', '-m', 'Merge pull request #29 from matty/fix/thing');
+
+        expect(mergePullRequestNumber(tip, 'HEAD', dir)).toBe(29);
+    });
+
+    it('does not claim a direct commit that a later merge merely contains', () => {
+        const { dir, git, commit } = makeRepo();
+        write(dir, 'server/src/direct.js', 'export {};\n');
+        commit('Direct commit on main');
+        const direct = git('rev-parse', 'HEAD');
+        git('checkout', '-q', '-b', 'fix/later');
+        write(dir, 'server/src/later.js', 'export {};\n');
+        commit('Later change');
+        git('checkout', '-q', 'main');
+        git('merge', '-q', '--no-ff', 'fix/later', '-m', 'Merge pull request #50 from matty/fix/later');
+
+        expect(mergePullRequestNumber(direct, 'HEAD', dir)).toBeNull();
+    });
+
+    it('ignores a merge that does not name a pull request', () => {
+        const { dir, git, commit } = makeRepo();
+        git('checkout', '-q', '-b', 'fix/plain');
+        write(dir, 'server/src/plain.js', 'export {};\n');
+        commit('Plain change');
+        const tip = git('rev-parse', 'HEAD');
+        git('checkout', '-q', 'main');
+        git('merge', '-q', '--no-ff', 'fix/plain', '-m', "Merge branch 'fix/plain'");
+
+        expect(mergePullRequestNumber(tip, 'HEAD', dir)).toBeNull();
+    });
+
+    it('returns null for a commit that was never merged', () => {
+        const { dir, git, commit } = makeRepo();
+        git('checkout', '-q', '-b', 'fix/unmerged');
+        write(dir, 'server/src/unmerged.js', 'export {};\n');
+        commit('Unmerged change');
+        const tip = git('rev-parse', 'HEAD');
+
+        expect(mergePullRequestNumber(tip, 'main', dir)).toBeNull();
     });
 });
