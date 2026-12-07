@@ -29,20 +29,11 @@ on:
     pull_request:
         branches:
             - main
-        paths:
-            - 'server/**'
-            - 'src/**'
-            - 'Version'
-            - '.dockerignore'
-            - '.github/workflows/server-docker.yaml'
-            - 'package.json'
-            - 'pnpm-lock.yaml'
-            - 'pnpm-workspace.yaml'
-            - 'client-web/**'
-            - 'client-desktop/**'
-            - 'images/**'
-            - 'build-scripts/**'
-            - 'CHANGELOG.md'
+        # No path filter here: "Server tests" and "Build and publish" are
+        # required status checks, and a required check whose workflow never
+        # runs leaves the PR permanently "Expected / waiting for status to be
+        # reported". The image build is ~4 minutes on a public repo (free
+        # minutes), so every PR gets it. `push` keeps its filter.
     workflow_dispatch:
 
 env:

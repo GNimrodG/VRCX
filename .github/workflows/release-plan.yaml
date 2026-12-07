@@ -123,15 +123,36 @@ jobs:
                       gh pr create --base main --head release/next --title "Release $tag" --body-file pr-body.md
                   fi
 
-            # A push made with GITHUB_TOKEN starts no workflows, so without this
-            # the release PR's checks stay at "action_required" until someone
-            # pushes to the branch. Dispatch the two workflows a PR would run;
-            # their runs land on the head commit the PR now points at.
+            # A push made with GITHUB_TOKEN creates the pull_request runs but
+            # holds them for approval, so their checks never reach the PR and
+            # required status checks stay "Expected". Approving them starts the
+            # runs and puts their checks in the PR's rollup. Dispatching the
+            # workflows instead (`gh workflow run`) executes the jobs, but a
+            # workflow_dispatch run is not part of the PR's statusCheckRollup,
+            # so it cannot satisfy a required check.
             - name: Start the release PR's checks
               if: steps.plan.outputs.has == 'true'
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   set -euo pipefail
-                  gh workflow run ci.yaml --ref release/next
-                  gh workflow run server-docker.yaml --ref release/next
+                  head="$(git rev-parse HEAD)"
+                  for workflow in ci.yaml server-docker.yaml; do
+                      run_id=""
+                      for _ in 1 2 3 4 5 6; do
+                          run_id="$(gh run list --workflow "$workflow" --branch release/next \
+                              --event pull_request --limit 20 \
+                              --json databaseId,headSha,status,conclusion \
+                              --jq ".[] | select(.headSha == \"$head\" and (.conclusion == \"action_required\" or .status == \"waiting\")) | .databaseId" \
+                              | head -n1)"
+                          if [ -n "$run_id" ]; then
+                              break
+                          fi
+                          sleep 2
+                      done
+                      if [ -z "$run_id" ]; then
+                          echo "::error::No action_required $workflow run for $head; approve the release PR's checks by hand."
+                          exit 1
+                      fi
+                      gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/approve" > /dev/null
+                  done
