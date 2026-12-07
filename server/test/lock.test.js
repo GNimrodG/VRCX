@@ -7,14 +7,24 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
+    utimesSync,
     writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { acquireLock, isLocked, releaseLock } from '../src/lock.js';
+import {
+    acquireLock,
+    currentNamespaceId,
+    HEARTBEAT_MS,
+    isLocked,
+    releaseLock,
+    STALE_AFTER_MS,
+    waitForForeignLock
+} from '../src/lock.js';
 
 /** @type {string} */
 let dir;
@@ -88,9 +98,21 @@ describe('acquireLock / releaseLock', () => {
         expect(contents.pid).toBe(process.pid);
     });
 
-    it('treats an unparsable lockfile as stale and acquires over it', () => {
-        writeFileSync(`${databasePath}.lock`, 'not json at all');
+    it('treats an old unparsable lockfile as stale and acquires over it', () => {
+        const lockPath = `${databasePath}.lock`;
+        writeFileSync(lockPath, 'not json at all');
+        const old = new Date(Date.now() - 60_000);
+        utimesSync(lockPath, old, old);
         expect(() => acquireLock(databasePath)).not.toThrow();
+        releaseLock(databasePath);
+    });
+
+    it('does not delete a lock another process is still writing', () => {
+        // Between another process's exclusive create and its write, the
+        // file is empty. Deleting it there lets both processes win.
+        writeFileSync(`${databasePath}.lock`, '');
+        expect(() => acquireLock(databasePath)).toThrow(/already has/i);
+        expect(existsSync(`${databasePath}.lock`)).toBe(true);
     });
 
     it('writes procStart alongside pid/startedAt', () => {
@@ -142,6 +164,168 @@ describe('acquireLock / releaseLock', () => {
         // holder rather than relying on acquireLock's own write.
         writeFileSync(`${databasePath}.lock`, JSON.stringify(held));
         expect(() => acquireLock(databasePath)).toThrow(/already has/i);
+    });
+});
+
+/**
+ * Writes a lock as another process would, with its mtime `ageMs` in the past.
+ *
+ * @param {Record<string, unknown>} record
+ * @param {number} [ageMs]
+ */
+function writeForeignLock(record, ageMs = 0) {
+    const lockPath = `${databasePath}.lock`;
+    writeFileSync(
+        lockPath,
+        JSON.stringify({
+            startedAt: new Date().toISOString(),
+            procStart: '12345',
+            token: 'someone-else',
+            heartbeat: true,
+            ...record
+        })
+    );
+    const when = new Date(Date.now() - ageMs);
+    utimesSync(lockPath, when, when);
+}
+
+describe('locks across PID namespaces (containers on one volume)', () => {
+    // pid 1 with a start time from another kernel namespace: here it is
+    // either our own init or missing, and neither says anything about the
+    // other container's process.
+    const otherContainer = { pid: 1, ns: 'other-container/pid:[4026532999]' };
+
+    it('refuses while another namespace keeps its lock fresh', () => {
+        writeForeignLock(otherContainer);
+        expect(() => acquireLock(databasePath)).toThrow(
+            /already has.*another container/i
+        );
+        expect(isLocked(databasePath)).toEqual({ locked: true, pid: 1 });
+    });
+
+    it('takes over a lock from another namespace once its heartbeat stops', () => {
+        writeForeignLock(otherContainer, STALE_AFTER_MS + 1000);
+        expect(isLocked(databasePath)).toEqual({ locked: false });
+        expect(() => acquireLock(databasePath)).not.toThrow();
+        const contents = JSON.parse(
+            readFileSync(`${databasePath}.lock`, 'utf8')
+        );
+        expect(contents.pid).toBe(process.pid);
+        expect(contents.ns).toBe(currentNamespaceId());
+        releaseLock(databasePath);
+    });
+
+    it('never deletes a lock this process does not hold', () => {
+        writeForeignLock(otherContainer);
+        releaseLock(databasePath);
+        expect(existsSync(`${databasePath}.lock`)).toBe(true);
+    });
+
+    it('does not delete a lock another process took over from it', () => {
+        acquireLock(databasePath);
+        writeForeignLock(otherContainer);
+        releaseLock(databasePath);
+        expect(
+            JSON.parse(readFileSync(`${databasePath}.lock`, 'utf8')).token
+        ).toBe('someone-else');
+    });
+
+    it('waits for a takeover in progress instead of deleting under it', () => {
+        writeForeignLock(otherContainer, STALE_AFTER_MS + 1000);
+        // Another process is mid-takeover of the same stale lock.
+        writeFileSync(`${databasePath}.lock.takeover`, '');
+        expect(() => acquireLock(databasePath)).toThrow(/racing/i);
+        expect(
+            JSON.parse(readFileSync(`${databasePath}.lock`, 'utf8')).token
+        ).toBe('someone-else');
+    });
+
+    it('clears a takeover file left by a crash', () => {
+        writeForeignLock(otherContainer, STALE_AFTER_MS + 1000);
+        const mutexPath = `${databasePath}.lock.takeover`;
+        writeFileSync(mutexPath, '');
+        const old = new Date(Date.now() - 60_000);
+        utimesSync(mutexPath, old, old);
+        expect(() => acquireLock(databasePath)).not.toThrow();
+        expect(existsSync(mutexPath)).toBe(false);
+        releaseLock(databasePath);
+    });
+});
+
+describe('waitForForeignLock', () => {
+    const otherContainer = { pid: 1, ns: 'old-container/pid:[4026532999]' };
+
+    it('returns at once when there is no lock or it is this namespace', async () => {
+        await waitForForeignLock(databasePath, { pollMs: 5 });
+        writeForeignLock({ pid: process.pid, ns: currentNamespaceId() });
+        await waitForForeignLock(databasePath, { pollMs: 5 });
+    });
+
+    it('returns once the holder in another namespace shows it is alive', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        writeForeignLock(otherContainer, 5000);
+        const waiting = waitForForeignLock(databasePath, { pollMs: 5 });
+        const now = new Date();
+        utimesSync(`${databasePath}.lock`, now, now);
+        await waiting;
+        expect(() => acquireLock(databasePath)).toThrow(/already has/i);
+        vi.restoreAllMocks();
+    });
+
+    it("waits for a dead container's lock to go stale, then lets acquire take it", async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        // 200 ms short of stale: the wait has to outlast it.
+        writeForeignLock(otherContainer, STALE_AFTER_MS - 200);
+        const started = Date.now();
+        await waitForForeignLock(databasePath, { pollMs: 50 });
+        expect(Date.now() - started).toBeGreaterThanOrEqual(150);
+        expect(() => acquireLock(databasePath)).not.toThrow();
+        releaseLock(databasePath);
+        vi.restoreAllMocks();
+    });
+});
+
+describe('heartbeat', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    it('a pid reused by another process does not keep a stale lock (no procfs needed)', () => {
+        // Same namespace, pid alive (our parent), but nothing has refreshed
+        // the lock for over STALE_AFTER_MS: the writer is gone.
+        writeForeignLock(
+            { pid: process.ppid, ns: currentNamespaceId(), procStart: null },
+            STALE_AFTER_MS + 1000
+        );
+        expect(() => acquireLock(databasePath)).not.toThrow();
+        releaseLock(databasePath);
+    });
+
+    it('keeps the lock fresh while held', () => {
+        vi.useFakeTimers();
+        acquireLock(databasePath);
+        const lockPath = `${databasePath}.lock`;
+        const old = new Date(Date.now() - STALE_AFTER_MS * 2);
+        utimesSync(lockPath, old, old);
+        vi.advanceTimersByTime(HEARTBEAT_MS);
+        expect(Date.now() - statSync(lockPath).mtimeMs).toBeLessThan(
+            STALE_AFTER_MS
+        );
+        releaseLock(databasePath);
+    });
+
+    it('reports a lock taken over by another process and stops touching it', () => {
+        vi.useFakeTimers();
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        acquireLock(databasePath);
+        writeForeignLock({ pid: 1, ns: 'other' }, STALE_AFTER_MS * 2);
+        const before = statSync(`${databasePath}.lock`).mtimeMs;
+        vi.advanceTimersByTime(HEARTBEAT_MS);
+        expect(errors).toHaveBeenCalledWith(
+            expect.stringMatching(/Lost the write lock/)
+        );
+        expect(statSync(`${databasePath}.lock`).mtimeMs).toBe(before);
     });
 });
 

@@ -22,7 +22,7 @@ import { installGroupInstanceRelay } from './group-instance-relay.js';
 import { setServerTotp } from './http-auth.js';
 import { createHttpServer } from './http-server.js';
 import { createPublicApiServer, isApiEnabled } from './public-api.js';
-import { acquireLock, installLockReleaseOnExit, isLocked, releaseLock } from './lock.js';
+import { acquireLock, installLockReleaseOnExit, isLocked, releaseLock, waitForForeignLock } from './lock.js';
 import { log } from './log.js';
 import { resolveDatabasePath } from './paths.js';
 import { ask, askHidden } from './prompt.js';
@@ -510,6 +510,7 @@ async function main() {
     if (command === 'pipeline') {
         const handle = await openDatabase({ ...openOptions, create: false });
         try {
+            await waitForForeignLock(handle.databasePath);
             acquireLock(handle.databasePath);
         } catch (err) {
             handle.close();
@@ -595,6 +596,8 @@ async function main() {
         // Hold the write lock before the backup *and* before the listener:
         // no other `serve`/`pipeline` can write while the snapshot is taken,
         // and a second instance fails here instead of after binding the port.
+        // A lock left by a hard-killed container is waited out first.
+        await waitForForeignLock(databasePath);
         acquireLock(databasePath);
         installLockReleaseOnExit(databasePath);
 
