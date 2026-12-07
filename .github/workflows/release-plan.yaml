@@ -12,6 +12,13 @@
 # dispatches server-docker.yaml + desktop-release.yaml with the new tag, because
 # a tag pushed with GITHUB_TOKEN does not trigger workflows on its own.
 #
+# The same guard would leave the release branch's push- and pull_request-
+# triggered checks at "action_required" (they never run for a GITHUB_TOKEN
+# push), so the plan job dispatches ci.yaml and server-docker.yaml on
+# `release/next` itself. `workflow_dispatch` is the one event GitHub still
+# accepts from GITHUB_TOKEN, and the runs attach to the PR's head commit, so
+# the reviewed changelog gets real checks instead of a manual push by hand.
+#
 # Requires the repository setting "Allow GitHub Actions to create and approve
 # pull requests" (Settings -> Actions -> General). With it off the token can
 # still push the branch, but `gh pr create` fails.
@@ -26,6 +33,8 @@ on:
 permissions:
     contents: write
     pull-requests: write
+    # `gh workflow run` (the dispatch below) needs this.
+    actions: write
 
 concurrency:
     group: release-plan
@@ -113,3 +122,16 @@ jobs:
                   else
                       gh pr create --base main --head release/next --title "Release $tag" --body-file pr-body.md
                   fi
+
+            # A push made with GITHUB_TOKEN starts no workflows, so without this
+            # the release PR's checks stay at "action_required" until someone
+            # pushes to the branch. Dispatch the two workflows a PR would run;
+            # their runs land on the head commit the PR now points at.
+            - name: Start the release PR's checks
+              if: steps.plan.outputs.has == 'true'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  gh workflow run ci.yaml --ref release/next
+                  gh workflow run server-docker.yaml --ref release/next
