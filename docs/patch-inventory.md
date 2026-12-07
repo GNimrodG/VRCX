@@ -105,6 +105,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src-electron/main.js` | [split-seams](patch-inventory/split-seams.md), [updater](patch-inventory/updater.md), [windows-native-dotnet](patch-inventory/windows-native-dotnet.md), [notifications](patch-inventory/notifications.md), [other-features](patch-inventory/other-features.md) |
 | `src-electron/overlayShm.js` | [windows-native-dotnet](patch-inventory/windows-native-dotnet.md) |
 | `src-electron/preload.js` | [build-packaging-ci](patch-inventory/build-packaging-ci.md), [split-seams](patch-inventory/split-seams.md), [updater](patch-inventory/updater.md), [notifications](patch-inventory/notifications.md) |
+| `src-electron/updateDownloadGuard.js` | [updater](patch-inventory/updater.md) |
 | `src-electron/windowsUpdateScript.js` | [updater](patch-inventory/updater.md) |
 | `src-electron/zoom.js` | [other-features](patch-inventory/other-features.md) |
 | `src/**/__tests__/**` | [upstream-test-fixes](patch-inventory/upstream-test-fixes.md) |
