@@ -45,6 +45,7 @@ import { pipelineRelay } from './pipeline-relay.js';
 import { handlePublicApi } from './public-api.js';
 import { configChangeFrame, normalizeClientId } from './config-sync.js';
 import { dispatchRpc } from './rpc.js';
+import { runAsRpcClient } from './rpc-caller.js';
 import { checkForUpdateSafe } from './update-check.js';
 import { getUpdateInfo } from './update-release.js';
 import {
@@ -805,9 +806,10 @@ async function handleRequest(handle, req, res, secure, options = {}) {
             return;
         }
         const body = await readJsonBody(req);
-        const result = await dispatchRpc(handle, body, options);
+        const clientId = normalizeClientId(req.headers['x-vrcx-client']);
+        const result = await runAsRpcClient(clientId, () => dispatchRpc(handle, body, options));
         if (result.ok) {
-            options.onConfigWrite?.(body, normalizeClientId(req.headers['x-vrcx-client']));
+            options.onConfigWrite?.(body, clientId);
         }
         sendJson(res, 200, result);
         return;

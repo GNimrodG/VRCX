@@ -14,6 +14,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { migrate, openDatabase } from '../src/db.js';
+import { runAsRpcClient } from '../src/rpc-caller.js';
 import { flushPacedSQLite } from '../src/shims/sqlite.js';
 
 const TEST_USER_ID = 'usr_12345678-1234-1234-1234-123456789abc';
@@ -158,6 +159,95 @@ describe('feed write deduplication', () => {
         expect(second.rowId).toBe(first.rowId);
     });
 
+    // A client stamps its own created_at. Its clock can be off, or it can handle
+    // a relayed frame late (a device resumed from sleep); either way its copy of
+    // the event is the server's row, not a second one.
+    describe('a client reporting an event the server already wrote', () => {
+        const gps = (location, created_at) => ({
+            created_at,
+            userId: TEST_USER_ID,
+            displayName: 'DupeTest',
+            location,
+            previousLocation: 'wrld_prev:1~private(usr_test)',
+            worldName: 'World',
+            groupName: '',
+            time: 0
+        });
+        const asClient = (id, fn) => runAsRpcClient(id, fn);
+
+        it.each([
+            ['45 s ahead', '2026-08-19T04:00:45.000Z'],
+            ['45 s behind', '2026-08-19T03:59:15.000Z'],
+            ['20 min late', '2026-08-19T04:20:00.000Z']
+        ])('collapses onto the server row when the client is %s', async (label, clientTime) => {
+            const location = `wrld_skew_${label.replaceAll(' ', '_')}:1~private(usr_test)`;
+            const server = await handle.database.addGPSToDatabase(gps(location, '2026-08-19T04:00:00.000Z'));
+            const client = await asClient('clientAAAA1', () =>
+                handle.database.addGPSToDatabase(gps(location, clientTime))
+            );
+
+            expect(gpsRowCount(location)).toBe(1);
+            expect(client.rowId).toBe(server.rowId);
+        });
+
+        it('collapses onto the server row for every client, once each', async () => {
+            const location = 'wrld_two_clients:1~private(usr_test)';
+            await handle.database.addGPSToDatabase(gps(location, '2026-08-19T05:00:00.000Z'));
+            await asClient('clientAAAA1', () => handle.database.addGPSToDatabase(gps(location, '2026-08-19T05:01:00.000Z')));
+            await asClient('clientBBBB2', () => handle.database.addGPSToDatabase(gps(location, '2026-08-19T04:59:00.000Z')));
+
+            expect(gpsRowCount(location)).toBe(1);
+        });
+
+        it('still collapses a client running the same flow twice for one event', async () => {
+            const location = 'wrld_client_twice:1~private(usr_test)';
+            await handle.database.addGPSToDatabase(gps(location, '2026-08-19T06:00:00.000Z'));
+            await asClient('clientAAAA1', async () => {
+                await handle.database.addGPSToDatabase(gps(location, '2026-08-19T06:00:45.000Z'));
+                await handle.database.addGPSToDatabase(gps(location, '2026-08-19T06:00:45.500Z'));
+            });
+            // A real repeat of the trip the server records later is matched by
+            // this client's next report, not swallowed by the first one.
+            await handle.database.addGPSToDatabase(gps(location, '2026-08-19T06:05:00.000Z'));
+            await asClient('clientAAAA1', () => handle.database.addGPSToDatabase(gps(location, '2026-08-19T06:05:45.000Z')));
+
+            expect(gpsRowCount(location)).toBe(2);
+        });
+
+        it('gives a late client one row per real repeat, matched in order', async () => {
+            const location = 'wrld_late_repeats:1~private(usr_test)';
+            const first = await handle.database.addGPSToDatabase(gps(location, '2026-08-19T07:00:00.000Z'));
+            const second = await handle.database.addGPSToDatabase(gps(location, '2026-08-19T07:05:00.000Z'));
+            const [a, b] = await asClient('clientAAAA1', async () => [
+                await handle.database.addGPSToDatabase(gps(location, '2026-08-19T07:30:00.000Z')),
+                await handle.database.addGPSToDatabase(gps(location, '2026-08-19T07:35:00.000Z'))
+            ]);
+
+            expect(gpsRowCount(location)).toBe(2);
+            expect([a.rowId, b.rowId]).toEqual([first.rowId, second.rowId]);
+        });
+
+        it('collapses the online/offline row of a client whose clock is off', async () => {
+            const entry = (created_at) => ({
+                created_at,
+                userId: 'usr_skew-offline',
+                displayName: 'SkewFriend',
+                type: 'Offline',
+                location: 'offline',
+                worldName: '',
+                time: 1000,
+                groupName: ''
+            });
+            await handle.database.addOnlineOfflineToDatabase(entry('2026-08-19T08:00:00.000Z'));
+            await asClient('clientAAAA1', () => handle.database.addOnlineOfflineToDatabase(entry('2026-08-19T08:00:45.000Z')));
+
+            const rows = handle.sqlite.Execute(
+                `SELECT COUNT(*) FROM ${handle.dbVars.userPrefix}_feed_online_offline WHERE user_id = 'usr_skew-offline'`
+            );
+            expect(rows[0][0]).toBe(1);
+        });
+    });
+
     it('treats a date it cannot parse as never matching, as the SQL did', async () => {
         const entry = {
             created_at: 'not a date',
@@ -240,6 +330,24 @@ describe('friend log history write deduplication', () => {
             friendNumber: '44',
             created_at: '2026-09-06T04:30:00.200Z'
         });
+
+        expect(await friendLogRowCount(friendUserId)).toBe(1);
+    });
+
+    it('collapses a client friend-add numbered one behind the server', async () => {
+        const friendUserId = 'usr_dedup-friend-number-behind';
+        const entry = {
+            created_at: '2026-09-06T04:45:00.000Z',
+            type: 'Friend',
+            userId: friendUserId,
+            displayName: 'CountedFriend',
+            friendNumber: 45
+        };
+        await handle.database.addFriendLogHistory(entry);
+        // The client missed an earlier friend-add, so its counter is a step behind.
+        await runAsRpcClient('clientAAAA1', () =>
+            handle.database.addFriendLogHistory({ ...entry, friendNumber: 44, created_at: '2026-09-06T04:45:00.300Z' })
+        );
 
         expect(await friendLogRowCount(friendUserId)).toBe(1);
     });
