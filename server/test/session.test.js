@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openDatabase } from '../src/db.js';
-import { scheduleSessionRestoreRetries, superviseSession, watchState } from '../src/session.js';
+import { scheduleSessionRestoreRetries, startUpdateLoopOnce, superviseSession, watchState } from '../src/session.js';
 
 describe('scheduleSessionRestoreRetries', () => {
     /** @type {string} */
@@ -164,6 +164,48 @@ describe('scheduleSessionRestoreRetries', () => {
         expect(await handle.configRepository.getString('lastUserLoggedIn', '')).toBe('usr_resume');
         expect(stores.auth.loginForm.lastUserLoggedIn).toBe('usr_resume');
         stop();
+    });
+
+    it('a restore after a runtime logout does not start a second polling daemon', async () => {
+        // Same shape as upstream's src/stores/updateLoop.js: re-arms itself
+        // every second for ever, with no "already running" flag.
+        let ticks = 0;
+        const loop = { updateLoop: vi.fn() };
+        loop.updateLoop.mockImplementation(() => {
+            ticks += 1;
+            setTimeout(() => loop.updateLoop(), 1000);
+        });
+        const stores = { updateLoop: loop };
+
+        // Boot: the daemon is started once.
+        expect(startUpdateLoopOnce(stores)).toBe(true);
+
+        // Runtime logout, then superviseSession's retry restores the session.
+        const stop = await scheduleSessionRestoreRetries(stores, handle, {
+            restoreSessionFn: vi.fn().mockResolvedValue({ id: 'usr_resume' }),
+            waitForPipelineConnectedFn: vi.fn().mockResolvedValue(undefined),
+            retryDelaysMs: [1_000],
+            resumeUserId: 'usr_resume'
+        });
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        ticks = 0;
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(ticks).toBe(10);
+        stop();
+    });
+});
+
+describe('startUpdateLoopOnce', () => {
+    it('starts the daemon once per store, however often it is called', () => {
+        const a = { updateLoop: { updateLoop: vi.fn() } };
+        const b = { updateLoop: { updateLoop: vi.fn() } };
+        expect(startUpdateLoopOnce(a)).toBe(true);
+        expect(startUpdateLoopOnce(a)).toBe(false);
+        expect(startUpdateLoopOnce({ ...a })).toBe(false);
+        expect(startUpdateLoopOnce(b)).toBe(true);
+        expect(a.updateLoop.updateLoop).toHaveBeenCalledTimes(1);
+        expect(b.updateLoop.updateLoop).toHaveBeenCalledTimes(1);
     });
 });
 

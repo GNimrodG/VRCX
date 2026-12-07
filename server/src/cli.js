@@ -31,6 +31,7 @@ import {
     logoutSession,
     restoreSession,
     scheduleSessionRestoreRetries,
+    startUpdateLoopOnce,
     superviseSession,
     waitForPipelineConnected,
     wsState
@@ -527,7 +528,7 @@ async function main() {
         // bootstrapSession/mountHeadlessApp, since one-shot commands
         // (login/whoami/logout) have no use for a recurring timer that
         // outlives them by one tick before the process exits anyway.
-        stores.updateLoop.updateLoop();
+        startUpdateLoopOnce(stores);
         console.log('Streaming pipeline events. Press Ctrl-C to stop.');
         let lastMessageCount = wsState.messageCount;
         const interval = setInterval(() => {
@@ -695,7 +696,7 @@ async function main() {
                 await waitForPipelineConnected().catch((err) => {
                     log.warn('Pipeline did not connect', { message: err.message });
                 });
-                stores.updateLoop.updateLoop();
+                startUpdateLoopOnce(stores);
             } else {
                 log.warn('Not logged in to VRChat; serving db/config RPC only. Run `login` for the pipeline stream.');
                 // A failed restoreSession() above is a one-shot attempt — this
