@@ -44,6 +44,7 @@ import { log } from './log.js';
 import { pipelineRelay } from './pipeline-relay.js';
 import { handlePublicApi } from './public-api.js';
 import { configChangeFrame, normalizeClientId } from './config-sync.js';
+import { rpcReplacer } from './rpc-codec.js';
 import { dispatchRpc } from './rpc.js';
 import { checkForUpdateSafe } from './update-check.js';
 import { getUpdateInfo } from './update-release.js';
@@ -58,7 +59,17 @@ import {
     verifyTotpCode
 } from './totp.js';
 
-const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB — generous for an RPC call, not for abuse
+const MAX_BODY_BYTES = 1024 * 1024; // 1 MiB: every route but a signed-in /api/rpc
+/**
+ * A signed-in `/api/rpc` call carries upstream's bulk writes, which upstream
+ * makes in-process with no size limit at all. Rebuilding one person's
+ * Activity cache sends every session in one `replaceActivitySessionsV2` call
+ * (about 105 bytes each, up to ten years of history), and 10,000 sessions
+ * already passed 1 MiB: the request was dropped, while the cursor write that
+ * follows it succeeded, leaving a cache with a cursor and no sessions that
+ * never rebuilt. The size is only read once the session has been checked.
+ */
+const MAX_RPC_BODY_BYTES = 64 * 1024 * 1024;
 
 const CONTENT_TYPES = {
     '.html': 'text/html;charset=utf-8',
@@ -159,24 +170,56 @@ function serveWebClient(req, res) {
     return true;
 }
 
+/** Thrown by `readJsonBody` for a body over its limit; answered with 413. */
+class BodyTooLargeError extends Error {
+    constructor() {
+        super('Request body too large');
+        this.statusCode = 413;
+    }
+}
+
 /**
+ * A body over `limit` rejects with `BodyTooLargeError` as soon as that is
+ * known (from `Content-Length`, or once the bytes read pass it). The rest is
+ * read and thrown away, so the client gets to read the 413, up to a second
+ * `limit`'s worth; past that the connection is cut.
+ *
  * @param {http.IncomingMessage} req
+ * @param {number} [limit]
  * @returns {Promise<any>} parsed JSON body, or `{}` for an empty one
  */
-function readJsonBody(req) {
+function readJsonBody(req, limit = MAX_BODY_BYTES) {
     return new Promise((resolve, reject) => {
         const chunks = [];
         let bytes = 0;
+        let tooLarge = false;
+        const refuse = () => {
+            tooLarge = true;
+            chunks.length = 0;
+            reject(new BodyTooLargeError());
+        };
+        const declared = Number(req.headers['content-length']);
+        if (Number.isFinite(declared) && declared > limit) {
+            refuse();
+        }
         req.on('data', (chunk) => {
             bytes += chunk.length;
-            if (bytes > MAX_BODY_BYTES) {
-                reject(new Error('Request body too large'));
-                req.destroy();
+            if (tooLarge) {
+                if (bytes > limit * 2) {
+                    req.destroy();
+                }
+                return;
+            }
+            if (bytes > limit) {
+                refuse();
                 return;
             }
             chunks.push(chunk);
         });
         req.on('end', () => {
+            if (tooLarge) {
+                return;
+            }
             const raw = Buffer.concat(chunks).toString('utf8');
             if (!raw) {
                 resolve({});
@@ -225,19 +268,10 @@ function readJsonBody(req) {
  * instead of patching one more call site the next time this shape of bug
  * resurfaces. See `client-web/shims/rpc-client.js` and
  * `client-desktop/shims/agent-rpc.js` for the matching client-side revival.
- * @param {string} key
- * @param {any} value
- * @returns {any}
+ * The tagging itself lives in `rpc-codec.js`, which the clients also use for
+ * the arguments they send.
  */
-function jsonReplacer(key, value) {
-    if (value instanceof Map) {
-        return { __rpcType: 'Map', entries: Array.from(value.entries()) };
-    }
-    if (value instanceof Set) {
-        return { __rpcType: 'Set', values: Array.from(value.values()) };
-    }
-    return value;
-}
+const jsonReplacer = rpcReplacer;
 
 /**
  * @param {http.ServerResponse} res
@@ -411,6 +445,13 @@ export async function createHttpServer(handle, options = {}) {
             return;
         }
         handleRequest(handle, req, res, isSecureRequest(req), requestOptions).catch((err) => {
+            if (err instanceof BodyTooLargeError) {
+                log.warn('Request body too large', { path: req.url });
+                if (!res.headersSent) {
+                    sendJson(res, 413, { ok: false, error: err.message }, { Connection: 'close' });
+                }
+                return;
+            }
             log.error('HTTP request handler error', { message: err.message });
             if (!res.headersSent) {
                 sendJson(res, 500, { ok: false, error: 'Internal error' });
@@ -804,7 +845,7 @@ async function handleRequest(handle, req, res, secure, options = {}) {
             sendJson(res, 401, { ok: false, error: 'Not authenticated' });
             return;
         }
-        const body = await readJsonBody(req);
+        const body = await readJsonBody(req, MAX_RPC_BODY_BYTES);
         const result = await dispatchRpc(handle, body, options);
         if (result.ok) {
             options.onConfigWrite?.(body, normalizeClientId(req.headers['x-vrcx-client']));
