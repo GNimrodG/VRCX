@@ -217,9 +217,15 @@ keys and a read-only `/api/v1/*` API, optionally on its own public-only port
 `serve` writes a safety copy of `VRCX.sqlite3` **before** it opens the
 database, which is also before the app mounts and runs its migration layer.
 The copies live in a `backups/` folder next to the database file
-(`VRCX.sqlite3` → `backups/VRCX-<timestamp>.sqlite3.gz`) and the newest
-`VRCX_DB_BACKUPS` are kept — default `5`, `0` disables, and
-`--db-backups=N` overrides the env var for one run. A custom
+(`VRCX.sqlite3` → `backups/VRCX-<timestamp>.sqlite3.gz`) and
+`VRCX_DB_BACKUPS` copies are kept — default `5`, `0` disables, and
+`--db-backups=N` overrides the env var for one run. They are the newest
+copies, except that one is an older "anchor": the newest copy taken at least
+a day before the latest start, or the oldest copy while none is that old.
+A copy is taken on every start, so without the anchor a crash loop (or
+restarting a few times while diagnosing) would replace every copy from
+before the data went bad within a few seconds. With `1`, only the newest
+copy is kept. A custom
 `VRCX_DATABASE=/srv/foo/VRCX.sqlite3` keeps its copies in
 `/srv/foo/backups/`, not in the app data directory.
 
@@ -240,7 +246,7 @@ a connection error.
 
 The folder sits inside the same volume as the database, so the copies survive
 container recreation. They are not copied off the machine: size is capped at
-N compressed copies, and the oldest is deleted only after a new one is safely
+N compressed copies, and an old copy is deleted only after a new one is safely
 on disk.
 
 To restore, stop the server and decompress a snapshot over the live files.

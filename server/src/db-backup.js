@@ -28,8 +28,11 @@
  * only renamed into place once complete, so a crash or full disk can never
  * leave a truncated file that looks like a restorable backup.
  *
- * Rotation keeps the newest `keep` snapshots (default
- * {@link DEFAULT_BACKUP_COUNT}); `keep = 0` disables the feature. Files are
+ * Rotation keeps `keep` snapshots (default {@link DEFAULT_BACKUP_COUNT});
+ * `keep = 0` disables the feature. They are the newest ones, except that one
+ * slot holds an older "anchor" copy (see `rotateBackups`), so a burst of
+ * restarts after the data went bad cannot replace every copy from before it.
+ * Files are
  * named `VRCX-<ISO timestamp>.sqlite3.gz`, so lexical order is age order and
  * heap/disk details cannot reorder them. Only files matching that exact
  * pattern (and the `-wal.gz` sidecar of the fallback) are ever deleted, so the
@@ -164,7 +167,7 @@ export async function backupDatabaseBeforeStartup(
         );
     }
 
-    rotateBackups(directory, keep);
+    rotateBackups(directory, keep, now);
     return destination;
 }
 
@@ -287,26 +290,69 @@ function removeIntermediates(directory) {
     }
 }
 
+/** How long before the latest start the anchor copy must have been taken. */
+export const BACKUP_ANCHOR_AGE_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Deletes the oldest snapshots beyond `keep`. Rotation happens after the new
- * snapshot is on disk, so a crash mid-rotation can only leave one extra copy,
- * never one fewer.
+ * Deletes snapshots beyond `keep`. Rotation happens after the new snapshot is
+ * on disk, so a crash mid-rotation can only leave one extra copy, never one
+ * fewer.
+ *
+ * Keeping only the newest `keep` is not enough: a snapshot is taken on every
+ * start, so once the data is damaged (a bad migration or write), a container
+ * restart loop or an operator restarting while diagnosing replaces every good
+ * copy with a damaged one within `keep` starts - seconds, in a crash loop.
+ * So with `keep >= 2`, one slot holds an anchor: the newest snapshot taken at
+ * least {@link BACKUP_ANCHOR_AGE_MS} before this start, or the oldest snapshot
+ * when none is that old yet. The other slots hold the newest snapshots.
+ * However fast the restarts come, a copy from at least a day before the
+ * latest start (or the oldest copy there is) survives; only a loop that keeps
+ * going for more than a day can rotate it out. `keep = 1` has no spare slot
+ * and keeps the newest snapshot only.
  *
  * @param {string} directory
  * @param {number} keep
+ * @param {Date} now the time of the snapshot just taken
  */
-function rotateBackups(directory, keep) {
+function rotateBackups(directory, keep, now) {
     const names = readdirSync(directory)
         .filter((name) => BACKUP_MAIN.test(name))
         .sort();
-    const doomed = names.slice(0, Math.max(0, names.length - keep));
-    for (const name of doomed) {
+    /** @type {Set<string>} */
+    const kept = new Set();
+    if (keep >= 2 && names.length > keep) {
+        const cutoff = now.getTime() - BACKUP_ANCHOR_AGE_MS;
+        const old = names.filter((name) => backupTime(name) <= cutoff);
+        kept.add(old.length > 0 ? old[old.length - 1] : names[0]);
+    }
+    for (let i = names.length - 1; i >= 0 && kept.size < keep; i--) {
+        kept.add(names[i]);
+    }
+    for (const name of names) {
+        if (kept.has(name)) {
+            continue;
+        }
         rmSync(path.join(directory, name), { force: true });
         const wal = path.join(directory, name.replace(/\.sqlite3\.gz$/, '.sqlite3-wal.gz'));
         if (BACKUP_WAL.test(path.basename(wal))) {
             rmSync(wal, { force: true });
         }
     }
+}
+
+/**
+ * Inverse of {@link backupFileName}.
+ *
+ * @param {string} name a name matching `BACKUP_MAIN`
+ * @returns {number} epoch milliseconds
+ */
+function backupTime(name) {
+    const match = /^VRCX-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/.exec(name);
+    if (!match) {
+        return Number.NaN;
+    }
+    const [, date, hours, minutes, seconds, millis] = match;
+    return Date.parse(`${date}T${hours}:${minutes}:${seconds}.${millis}Z`);
 }
 
 /**
