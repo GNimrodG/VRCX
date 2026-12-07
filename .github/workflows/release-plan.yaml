@@ -50,6 +50,29 @@ jobs:
                   GITHUB_TOKEN: ${{ github.token }}
               run: |
                   set -euo pipefail
+                  # The push that merges a release PR is not new work. Its tag
+                  # does not exist yet when this runs (Release Publish creates
+                  # it in parallel), so without this the planner would propose
+                  # the same version again and race the branch deletion.
+                  head_subject="$(git log -1 --format=%s)"
+                  second_subject=""
+                  if [ "$(git rev-list --parents -n1 HEAD | wc -w)" -gt 2 ]; then
+                      second_subject="$(git log -1 --format=%s HEAD^2)"
+                  fi
+                  case "$head_subject" in
+                      "Release v"*)
+                          echo "This commit is a release; nothing to plan."
+                          echo "has=false" >> "$GITHUB_OUTPUT"
+                          exit 0
+                          ;;
+                  esac
+                  case "$second_subject" in
+                      "Release v"*)
+                          echo "This commit merges a release; nothing to plan."
+                          echo "has=false" >> "$GITHUB_OUTPUT"
+                          exit 0
+                          ;;
+                  esac
                   node server/scripts/release-plan.js --json --exclude-upstream > plan.json
                   cat plan.json
                   echo "has=$(node -p "require('./plan.json').hasChanges")" >> "$GITHUB_OUTPUT"
