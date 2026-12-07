@@ -180,10 +180,13 @@ class BodyTooLargeError extends Error {
 }
 
 /**
- * A body over `limit` rejects with `BodyTooLargeError` as soon as that is
- * known (from `Content-Length`, or once the bytes read pass it). The rest is
- * read and thrown away, so the client gets to read the 413, up to a second
- * `limit`'s worth; past that the connection is cut.
+ * A body over `limit` is consumed and thrown away rather than rejected at
+ * once: answering before the client has finished writing would close the
+ * socket with unread data in flight, and the client then sees the reset
+ * instead of the 413. So the body is drained and the promise rejects with
+ * `BodyTooLargeError` at its end (or as soon as `Content-Length` says it is
+ * oversize, if the client never sends it). Up to a second `limit`'s worth is
+ * drained; past that the connection is cut.
  *
  * @param {http.IncomingMessage} req
  * @param {number} [limit]
@@ -194,14 +197,9 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
         const chunks = [];
         let bytes = 0;
         let tooLarge = false;
-        const refuse = () => {
-            tooLarge = true;
-            chunks.length = 0;
-            reject(new BodyTooLargeError());
-        };
         const declared = Number(req.headers['content-length']);
         if (Number.isFinite(declared) && declared > limit) {
-            refuse();
+            tooLarge = true;
         }
         req.on('data', (chunk) => {
             bytes += chunk.length;
@@ -212,13 +210,15 @@ function readJsonBody(req, limit = MAX_BODY_BYTES) {
                 return;
             }
             if (bytes > limit) {
-                refuse();
+                tooLarge = true;
+                chunks.length = 0;
                 return;
             }
             chunks.push(chunk);
         });
         req.on('end', () => {
             if (tooLarge) {
+                reject(new BodyTooLargeError());
                 return;
             }
             const raw = Buffer.concat(chunks).toString('utf8');
