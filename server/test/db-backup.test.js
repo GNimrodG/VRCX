@@ -153,6 +153,79 @@ describe('backupDatabaseBeforeStartup', () => {
         }
     });
 
+    it('keeps a copy from before the damage through a burst of restarts', async () => {
+        const source = createWalDatabase();
+        try {
+            await backupDatabaseBeforeStartup(databasePath, {
+                now: new Date('2026-12-05T10:00:00.000Z')
+            });
+            source.exec('DELETE FROM t');
+            // A crash loop: one start a second, more starts than copies kept.
+            for (let i = 1; i <= 8; i++) {
+                await backupDatabaseBeforeStartup(databasePath, {
+                    now: new Date(Date.parse('2026-12-05T10:00:00.000Z') + i * 1000)
+                });
+            }
+
+            const directory = backupDirectoryFor(databasePath);
+            const names = readdirSync(directory).sort();
+            expect(names).toHaveLength(DEFAULT_BACKUP_COUNT);
+            expect(names[0]).toBe('VRCX-2026-12-05T10-00-00-000Z.sqlite3.gz');
+            expect(readColumn(path.join(directory, names[0]))).toEqual(['one', 'two']);
+            // The other slots are still the newest copies.
+            expect(names.slice(1)).toEqual([
+                'VRCX-2026-12-05T10-00-05-000Z.sqlite3.gz',
+                'VRCX-2026-12-05T10-00-06-000Z.sqlite3.gz',
+                'VRCX-2026-12-05T10-00-07-000Z.sqlite3.gz',
+                'VRCX-2026-12-05T10-00-08-000Z.sqlite3.gz'
+            ]);
+        } finally {
+            source.close();
+        }
+    });
+
+    it('anchors on the newest copy at least a day old, not the oldest', async () => {
+        const source = createWalDatabase();
+        try {
+            for (const time of [
+                '2026-12-01T10:00:00.000Z',
+                '2026-12-02T10:00:00.000Z',
+                '2026-12-03T10:00:00.000Z',
+                '2026-12-04T09:00:00.000Z'
+            ]) {
+                await backupDatabaseBeforeStartup(databasePath, { keep: 3, now: new Date(time) });
+            }
+            for (let i = 0; i < 5; i++) {
+                await backupDatabaseBeforeStartup(databasePath, {
+                    keep: 3,
+                    now: new Date(Date.parse('2026-12-04T12:00:00.000Z') + i * 1000)
+                });
+            }
+
+            expect(readdirSync(backupDirectoryFor(databasePath)).sort()).toEqual([
+                'VRCX-2026-12-03T10-00-00-000Z.sqlite3.gz',
+                'VRCX-2026-12-04T12-00-03-000Z.sqlite3.gz',
+                'VRCX-2026-12-04T12-00-04-000Z.sqlite3.gz'
+            ]);
+        } finally {
+            source.close();
+        }
+    });
+
+    it('keeps only the newest copy when keep is 1', async () => {
+        const source = createWalDatabase();
+        try {
+            for (const time of ['2026-12-01T10:00:00.000Z', '2026-12-05T10:00:00.000Z']) {
+                await backupDatabaseBeforeStartup(databasePath, { keep: 1, now: new Date(time) });
+            }
+            expect(readdirSync(backupDirectoryFor(databasePath))).toEqual([
+                'VRCX-2026-12-05T10-00-00-000Z.sqlite3.gz'
+            ]);
+        } finally {
+            source.close();
+        }
+    });
+
     it('does nothing when backups are disabled', async () => {
         const source = createWalDatabase();
         try {
