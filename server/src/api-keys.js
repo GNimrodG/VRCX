@@ -111,7 +111,7 @@ export function validateScopes(scopes) {
     if (!Array.isArray(scopes) || scopes.length === 0) {
         throw new Error('At least one scope is required');
     }
-    const unknown = scopes.filter((scope) => typeof scope !== 'string' || !(scope in SCOPES));
+    const unknown = scopes.filter((scope) => typeof scope !== 'string' || !Object.hasOwn(SCOPES, scope));
     if (unknown.length > 0) {
         throw new Error(
             `Unknown scope(s): ${unknown.map(String).join(', ')}. Valid: ${Object.keys(SCOPES).join(', ')}`

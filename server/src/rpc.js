@@ -51,8 +51,11 @@ const targets = {
             // Same trigger as GET /api/update-info, for the Settings page's
             // manual "Retry" — it bypasses the release cache, so this is also
             // how an operator forces a web-bundle check without the CLI.
-            const info = await getUpdateInfo(options);
-            void checkForWebBundleUpdate(options).catch((err) => {
+            // Only `force` is taken from the client: `manual` is the CLI's
+            // override of VRCX_WEB_BUNDLE_UPDATE=0, an operator-only switch.
+            const force = options?.force === true;
+            const info = await getUpdateInfo({ force });
+            void checkForWebBundleUpdate({ force }).catch((err) => {
                 // A failed bundle install must not fail the version answer
                 // the client actually asked for.
                 log.warn('Web client bundle update failed', {
@@ -95,7 +98,10 @@ const targets = {
 export async function dispatchRpc(handle, request, options = {}) {
     const { target, method, args } = request ?? {};
 
-    if (typeof target !== 'string' || !(target in targets)) {
+    // Own keys only: `target in targets` is also true for every name on
+    // Object.prototype (`constructor`, `toString`, ...), and calling one of
+    // those with the handle hands back an object that is not a target.
+    if (typeof target !== 'string' || !Object.hasOwn(targets, target)) {
         return {
             ok: false,
             error: `Unknown RPC target: ${JSON.stringify(target)}`
