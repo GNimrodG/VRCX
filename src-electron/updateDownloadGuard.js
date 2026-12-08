@@ -76,7 +76,10 @@ function updateAssetSuffix(platform, arch) {
 
 /**
  * Compares dot-separated numeric versions (`20261114.14.0`) component by
- * component, as main.js's compareForkVersions does.
+ * component. main.js's pre-window updater uses this same function (as
+ * `compareForkVersions`; its doc comment there says why not a string
+ * compare), so the updater and this guard cannot disagree about which
+ * release is newer.
  *
  * @param {string} a
  * @param {string} b
@@ -162,5 +165,6 @@ module.exports = {
     DEFAULT_UPDATE_REPO,
     isTrustedServerConnection,
     updateAssetSuffix,
+    compareVersions,
     assertUpdateDownloadAllowed
 };
