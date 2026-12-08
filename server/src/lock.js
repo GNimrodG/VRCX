@@ -463,18 +463,58 @@ export function beatLock(lockPath, token, content) {
  * Runs on the heartbeat worker, or on the main thread if the worker cannot
  * start.
  *
- * @param {{ lockPath: string; token: string; content: string; intervalMs: number }} lock
+ * `control` is how the main thread stops the worker without a race (see
+ * {@link stopWorkerHeartbeat}): `[STOP]` set means beat no more, and `[BUSY]`
+ * is 1 while a beat is under way. A beat claims `BUSY` before it looks at
+ * `STOP`, and the main thread sets `STOP` before it looks at `BUSY`, so a beat
+ * either sees the stop or is waited for. Without it a beat already under way
+ * when the lock was released found the file gone and wrote it back.
+ *
+ * @param {{ lockPath: string; token: string; content: string; intervalMs: number; control?: Int32Array }} lock
  * @param {() => void} onLost
  * @returns {NodeJS.Timeout}
  */
-export function runLockHeartbeat({ lockPath, token, content, intervalMs }, onLost) {
+export function runLockHeartbeat({ lockPath, token, content, intervalMs, control }, onLost) {
     const timer = setInterval(() => {
-        if (beatLock(lockPath, token, content) === 'lost') {
+        let result;
+        if (control) {
+            Atomics.store(control, BUSY, 1);
+            try {
+                if (Atomics.load(control, STOP) !== 0) {
+                    clearInterval(timer);
+                    return;
+                }
+                result = beatLock(lockPath, token, content);
+            } finally {
+                Atomics.store(control, BUSY, 0);
+                Atomics.notify(control, BUSY);
+            }
+        } else {
+            result = beatLock(lockPath, token, content);
+        }
+        if (result === 'lost') {
             clearInterval(timer);
             onLost();
         }
     }, intervalMs);
     return timer;
+}
+
+const STOP = 0;
+const BUSY = 1;
+
+/**
+ * Tells the heartbeat worker to stop and, if a beat is under way, waits for
+ * it (at most a second), so the lock file can be deleted right after.
+ * Synchronous: `releaseLock` also runs from `process.on('exit')`.
+ *
+ * @param {Int32Array} control
+ */
+function stopWorkerHeartbeat(control) {
+    Atomics.store(control, STOP, 1);
+    if (Atomics.load(control, BUSY) !== 0) {
+        Atomics.wait(control, BUSY, 1, 1000);
+    }
 }
 
 /**
@@ -494,6 +534,8 @@ function startHeartbeat(databasePath, token, content, { onLost, heartbeatMs = HE
     const lock = { lockPath, token, content, intervalMs: heartbeatMs };
     /** @type {() => void} */
     let stop = () => {};
+    let stopped = false;
+    let onMainThread = false;
     const lost = () => {
         stop();
         if (held.get(databasePath)?.token !== token) {
@@ -507,25 +549,32 @@ function startHeartbeat(databasePath, token, content, { onLost, heartbeatMs = HE
         onLost?.();
     };
     const beatOnMainThread = () => {
+        if (stopped || onMainThread || held.get(databasePath)?.token !== token) {
+            return;
+        }
+        onMainThread = true;
         const timer = runLockHeartbeat(lock, lost);
         timer.unref();
         stop = () => clearInterval(timer);
     };
     try {
+        const control = new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT));
         // No execArgv: the worker needs none of the main thread's loader hooks.
         const worker = new Worker(new URL('./lock-heartbeat-worker.js', import.meta.url), {
-            workerData: lock,
+            workerData: { ...lock, control },
             execArgv: []
         });
-        worker.unref();
-        stop = () => void worker.terminate();
+        stop = () => {
+            stopWorkerHeartbeat(control);
+            void worker.terminate();
+        };
         worker.on('message', (message) => {
             if (message === 'lost') {
                 lost();
             }
         });
         worker.on('error', (err) => {
-            if (held.get(databasePath)?.token !== token) {
+            if (stopped || onMainThread) {
                 return;
             }
             log.warn('The lock heartbeat thread failed; refreshing the lock from the main thread instead', {
@@ -533,13 +582,27 @@ function startHeartbeat(databasePath, token, content, { onLost, heartbeatMs = HE
             });
             beatOnMainThread();
         });
+        // An exit with no 'error' event first would otherwise just stop the beats.
+        worker.on('exit', (code) => {
+            if (stopped || onMainThread || held.get(databasePath)?.token !== token) {
+                return;
+            }
+            log.warn('The lock heartbeat thread exited; refreshing the lock from the main thread instead', { code });
+            beatOnMainThread();
+        });
+        // After the listeners: adding a 'message' listener refs the worker
+        // again, and the heartbeat must not keep a finished process alive.
+        worker.unref();
     } catch (err) {
         log.warn('Could not start the lock heartbeat thread; refreshing the lock from the main thread instead', {
             message: err instanceof Error ? err.message : String(err)
         });
         beatOnMainThread();
     }
-    return () => stop();
+    return () => {
+        stopped = true;
+        stop();
+    };
 }
 
 /**

@@ -5,7 +5,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { SQLiteShim } from '../src/shims/sqlite.js';
+import { PacedSQLite } from '../src/shims/sqlite-pacer.js';
+import { fenceSQLite, resetSQLiteFence, SQLiteShim } from '../src/shims/sqlite.js';
 
 describe('SQLiteShim', () => {
     /** @type {SQLiteShim} */
@@ -130,5 +131,28 @@ describe('ExecuteInsert', () => {
         sqlite.ExecuteNonQuery('CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT UNIQUE)');
         expect(sqlite.ExecuteInsert('INSERT OR IGNORE INTO t (name) VALUES (@n)', { '@n': 'a' })).toBe(1);
         expect(sqlite.ExecuteInsert('INSERT OR IGNORE INTO t (name) VALUES (@n)', { '@n': 'a' })).toBe(0);
+    });
+});
+
+describe('fenceSQLite', () => {
+    afterEach(() => resetSQLiteFence());
+
+    it('stops every statement, a queued one included, and any new connection', async () => {
+        const shim = new SQLiteShim().open(':memory:');
+        shim.ExecuteNonQuery('CREATE TABLE t (v INTEGER)');
+        const paced = new PacedSQLite(shim, { budgetMs: 0, now: () => 0 });
+        paced.ExecuteNonQuery('SELECT 1'); // uses up the turn
+        const queued = paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)');
+        expect(queued).toBeInstanceOf(Promise);
+
+        const reason = new Error('lock lost');
+        fenceSQLite(reason);
+        await expect(queued).rejects.toBe(reason);
+        expect(() => shim.ExecuteNonQuery('INSERT INTO t (v) VALUES (2)')).toThrow(reason);
+        expect(() => new SQLiteShim().open(':memory:')).toThrow(reason);
+
+        resetSQLiteFence();
+        expect(shim.Execute('SELECT COUNT(*) FROM t')[0][0]).toBe(0);
+        shim.close();
     });
 });

@@ -91,6 +91,26 @@ function normaliseArgs(args) {
     return out;
 }
 
+/** @type {Error | null} set by {@link fenceSQLite} */
+let fence = null;
+
+/**
+ * Stops every statement on every connection from here on, the paced queue's
+ * included: each throws `reason`. For a process that has lost the write lock
+ * (`lock.js`), which must not write alongside the new holder, not even what
+ * it still has queued. An open transaction is never committed.
+ *
+ * @param {Error} reason
+ */
+export function fenceSQLite(reason) {
+    fence = reason;
+}
+
+/** For tests. */
+export function resetSQLiteFence() {
+    fence = null;
+}
+
 export class SQLiteShim {
     /** @type {DatabaseSync | null} */
     #db = null;
@@ -102,6 +122,9 @@ export class SQLiteShim {
      * @param {{ readOnly?: boolean }} [options]
      */
     open(location, options = {}) {
+        if (fence !== null) {
+            throw fence;
+        }
         if (this.#db) {
             throw new Error(`SQLite is already open at ${this.#location}`);
         }
@@ -141,6 +164,9 @@ export class SQLiteShim {
      * @returns {DatabaseSync}
      */
     #require() {
+        if (fence !== null) {
+            throw fence;
+        }
         if (!this.#db) {
             throw new Error('SQLite connection is not open; call open() first');
         }

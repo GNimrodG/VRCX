@@ -36,7 +36,7 @@ import {
     waitForPipelineConnected,
     wsState
 } from './session.js';
-import { flushPacedSQLite } from './shims/sqlite.js';
+import { fenceSQLite, flushPacedSQLite } from './shims/sqlite.js';
 import { generateTotpSecret, totpProvisioningUri, verifyTotpCode } from './totp.js';
 import { checkForUpdate } from './update-check.js';
 import { assertUpdateRepoEnv } from './update-release.js';
@@ -248,7 +248,11 @@ async function runLogin(handle, flags) {
 
 /**
  * `acquireLock`'s `onLost`, as a promise: resolves if another process takes
- * the write lock over while this one runs (see `lock.js`).
+ * the write lock over while this one runs (see `lock.js`). Reporting the loss
+ * also fences the database at once (`fenceSQLite`): from then on every
+ * statement fails, queued ones and startup's included, so nothing this
+ * process still has running (the update loop, the pipeline, a migration)
+ * writes alongside the new holder while it shuts down.
  *
  * @returns {{ lost: Promise<void>; report: () => void }}
  */
@@ -256,25 +260,26 @@ function lockLossSignal() {
     /** @type {() => void} */
     let report = () => {};
     const lost = new Promise((resolve) => {
-        report = () => resolve(undefined);
+        report = () => {
+            fenceSQLite(new Error('This process lost the database write lock to another one; it no longer writes'));
+            resolve(undefined);
+        };
     });
     return { lost, report };
 }
 
 /**
- * Waits for Ctrl-C/SIGTERM, or for the write lock to be lost.
+ * Waits for Ctrl-C/SIGTERM, or for the write lock to be lost (`lock.js` has
+ * already logged that).
  *
  * @param {Promise<void>} lockLost
- * @returns {Promise<boolean>} Whether it was the lock: the process must then stop writing and exit non-zero
+ * @returns {Promise<boolean>} Whether it was the lock: the process must then exit non-zero, with nothing to flush
  */
 function waitForShutdown(lockLost) {
     return new Promise((resolve) => {
         process.on('SIGINT', () => resolve(false));
         process.on('SIGTERM', () => resolve(false));
-        void lockLost.then(() => {
-            log.error('Another process now holds the database write lock. Shutting down.');
-            resolve(true);
-        });
+        void lockLost.then(() => resolve(true));
     });
 }
 
@@ -572,8 +577,11 @@ async function main() {
         }, 1000);
         const lostLock = await waitForShutdown(lockLoss.lost);
         clearInterval(interval);
-        // Write whatever the time-slicer still holds before the connection goes.
-        await flushPacedSQLite();
+        // Write whatever the time-slicer still holds before the connection
+        // goes, unless the lock is gone: the fence would reject it all anyway.
+        if (!lostLock) {
+            await flushPacedSQLite();
+        }
         releaseLock(handle.databasePath);
         handle.close();
         console.log(`\nReceived ${wsState.messageCount} events (${wsState.bytesReceived} bytes)`);
@@ -812,8 +820,11 @@ async function main() {
         }, 2000);
         await closed;
         clearTimeout(grace);
-        // Write whatever the time-slicer still holds before the connection goes.
-        await flushPacedSQLite();
+        // Write whatever the time-slicer still holds before the connection
+        // goes, unless the lock is gone: the fence would reject it all anyway.
+        if (!lostLock) {
+            await flushPacedSQLite();
+        }
         releaseLock(handle.databasePath);
         handle.close();
         return lostLock ? 1 : 0;

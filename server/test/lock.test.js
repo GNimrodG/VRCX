@@ -2,6 +2,7 @@
  * `server/src/lock.js`'s PID lockfile — acquire/release round-trip, stale
  * lock cleanup, and refusal against a genuinely live process.
  */
+import { spawnSync } from 'node:child_process';
 import {
     existsSync,
     mkdtempSync,
@@ -13,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +24,7 @@ import {
     currentNamespaceId,
     isLocked,
     releaseLock,
+    runLockHeartbeat,
     STALE_AFTER_MS,
     waitForForeignLock
 } from '../src/lock.js';
@@ -328,6 +331,47 @@ describe('heartbeat', () => {
         // No longer held: a release must leave the other process's lock alone.
         releaseLock(databasePath);
         expect(existsSync(`${databasePath}.lock`)).toBe(true);
+    });
+
+    it('does not write the lock back after a release', async () => {
+        // Beats as often as the timer allows, so one is likely under way at the release.
+        acquireLock(databasePath, { heartbeatMs: 1 });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        releaseLock(databasePath);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(existsSync(`${databasePath}.lock`)).toBe(false);
+    });
+
+    it('stops a beat that sees the stop flag before it touches the file', () => {
+        const lockPath = `${databasePath}.lock`;
+        const control = new Int32Array(new SharedArrayBuffer(8));
+        Atomics.store(control, 0, 1);
+        vi.useFakeTimers();
+        try {
+            const onLost = vi.fn();
+            runLockHeartbeat({ lockPath, token: 'mine', content: '{"token":"mine"}', intervalMs: 10, control }, onLost);
+            vi.advanceTimersByTime(50);
+            // The file was missing: a beat would have created it.
+            expect(existsSync(lockPath)).toBe(false);
+            expect(Atomics.load(control, 1)).toBe(0);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('does not keep a finished process alive', () => {
+        const script = [
+            `import { acquireLock } from ${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, '../src/lock.js')).href)};`,
+            `acquireLock(${JSON.stringify(databasePath)});`
+        ].join('\n');
+        const started = Date.now();
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+            timeout: 10_000,
+            encoding: 'utf8'
+        });
+        expect(result.signal, result.stderr).toBeNull();
+        expect(result.status, result.stderr).toBe(0);
+        expect(Date.now() - started).toBeLessThan(10_000);
     });
 });
 
