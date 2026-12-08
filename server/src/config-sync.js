@@ -11,6 +11,8 @@
  * writes are not settings changes.
  */
 
+import { decodeRpcValue } from './rpc-codec.js';
+
 export const CONFIG_CHANGED_TYPE = 'vrcx-headless-config-changed';
 
 const WRITE_METHODS = new Set(['setString', 'setBool', 'setInt', 'setFloat', 'setObject', 'setArray', 'remove']);
@@ -34,14 +36,17 @@ export function normalizeClientId(value) {
 }
 
 /**
- * @param {{ target?: unknown; method?: unknown; args?: unknown } | null | undefined} request A _successful_ RPC request
+ * @param {{ target?: unknown; method?: unknown; args?: unknown } | null | undefined} request A _successful_ RPC
+ *   request, as it came off the wire: its arguments still carry the `rpc-codec.js` tags, and are decoded here as
+ *   `dispatchRpc` decodes them, so the frame holds the value the method was called with (an `undefined` is relayed as
+ *   `null`, not as its tag)
  * @returns {string | null} The frame to broadcast, or null when the call was not a config write
  */
 export function configChangeFrame(request) {
     if (request?.target !== 'config' || typeof request.method !== 'string' || !WRITE_METHODS.has(request.method)) {
         return null;
     }
-    const [key, value] = Array.isArray(request.args) ? request.args : [];
+    const [key, value] = Array.isArray(request.args) ? decodeRpcValue(request.args) : [];
     if (typeof key !== 'string') {
         return null;
     }
