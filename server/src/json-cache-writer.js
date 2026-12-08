@@ -25,15 +25,16 @@ export const WRITE_CHUNK = 100;
  *     table: string;
  *     idColumn: string;
  *     scopeColumn?: string;
+ *     noun?: string;
  *     ensureTable: () => Promise<boolean>;
- * }} options `scopeColumn` is a second key column every write names a value for (`entity_type`); `ensureTable` says
- *   whether the table is usable
+ * }} options `scopeColumn` is a second key column every write names a value for (`entity_type`); `noun` names an item
+ *   in log lines when a write has no scope (`user`; default `row`); `ensureTable` says whether the table is usable
  * @returns {{
  *     write: (items: { id: string }[], scope?: string) => Promise<void>;
  *     reset: () => void;
  * }} `write` persists items that are already validated; `reset` is for tests
  */
-export function createJsonCacheWriter({ table, idColumn, scopeColumn, ensureTable }) {
+export function createJsonCacheWriter({ table, idColumn, scopeColumn, noun = 'row', ensureTable }) {
     const key = scopeColumn ? `${scopeColumn}, ${idColumn}` : idColumn;
     // `@rows` is a JSON array of [id, data]. One statement is one commit.
     // `WHERE true` is what SQLite needs for an upsert fed by a SELECT (without
@@ -95,7 +96,7 @@ ON CONFLICT (${key}) DO UPDATE SET data = excluded.data, fetched_at = excluded.f
                 });
             } catch (err) {
                 log.warn(
-                    `${table}: failed to persist ${chunk.length} ${scope ?? 'row'}s: ${err instanceof Error ? err.message : String(err)}`
+                    `${table}: failed to persist ${chunk.length} ${scope ?? noun}s: ${err instanceof Error ? err.message : String(err)}`
                 );
             }
         }

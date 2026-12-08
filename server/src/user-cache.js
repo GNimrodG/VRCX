@@ -104,7 +104,7 @@ async function readRow(userId) {
     return found;
 }
 
-const writer = createJsonCacheWriter({ table: 'public_user_cache', idColumn: 'user_id', ensureTable });
+const writer = createJsonCacheWriter({ table: 'public_user_cache', idColumn: 'user_id', noun: 'user', ensureTable });
 
 /**
  * Persist users, merging over what is stored: a friends-list entry is a
