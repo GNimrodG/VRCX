@@ -150,9 +150,11 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/shared/constants/tools.js` | [current-instance](patch-inventory/current-instance.md) |
 | `src/shared/utils/__tests__/activityEngine.test.js` | [activity](patch-inventory/activity.md) |
 | `src/shared/utils/__tests__/avatarPerformance.test.js` | [other-features](patch-inventory/other-features.md) |
+| `src/shared/utils/__tests__/unhandledRejection.test.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/shared/utils/activityEngine.js` | [activity](patch-inventory/activity.md) |
 | `src/shared/utils/avatarPerformance.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/hostOs.js` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
+| `src/shared/utils/unhandledRejection.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/shared/utils/vrcBackup.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/zoom.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/__tests__/zoom.test.js` | [other-features](patch-inventory/other-features.md) |
