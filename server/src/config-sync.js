@@ -38,8 +38,9 @@ export function normalizeClientId(value) {
 /**
  * @param {{ target?: unknown; method?: unknown; args?: unknown } | null | undefined} request A _successful_ RPC
  *   request, as it came off the wire: its arguments still carry the `rpc-codec.js` tags, and are decoded here as
- *   `dispatchRpc` decodes them, so the frame holds the value the method was called with (an `undefined` is relayed as
- *   `null`, not as its tag)
+ *   `dispatchRpc` decodes them, so the frame holds the value the method was called with. An `undefined` value is left
+ *   out, as a too-large one is: `config.js` stores it as the string `'undefined'` (`String(value)`), which no inline
+ *   value would match, so other clients drop their cached copy and read back what the server actually stored
  * @returns {string | null} The frame to broadcast, or null when the call was not a config write
  */
 export function configChangeFrame(request) {
@@ -54,10 +55,10 @@ export function configChangeFrame(request) {
         return null;
     }
     const frame = { type: CONFIG_CHANGED_TYPE, key, method: request.method };
-    if (request.method !== 'remove') {
-        const serialized = JSON.stringify(value ?? null);
-        if (Buffer.byteLength(serialized) <= MAX_INLINE_VALUE_BYTES) {
-            frame.value = value ?? null;
+    if (request.method !== 'remove' && value !== undefined) {
+        const serialized = JSON.stringify(value);
+        if (serialized !== undefined && Buffer.byteLength(serialized) <= MAX_INLINE_VALUE_BYTES) {
+            frame.value = value;
         }
     }
     return JSON.stringify(frame);

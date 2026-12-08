@@ -42,11 +42,19 @@ describe('configChangeFrame', () => {
     it('relays the value the method was called with, not its wire encoding', () => {
         // What a client sends for `setString('k', undefined)` and `setObject('k', { list: new Set([1]) })`.
         const args = (value) => JSON.parse(JSON.stringify(['k', value], rpcReplacer));
-        expect(
-            JSON.parse(configChangeFrame({ target: 'config', method: 'setString', args: args(undefined) })).value
-        ).toBeNull();
+        const undefinedFrame = JSON.parse(
+            configChangeFrame({ target: 'config', method: 'setString', args: args(undefined) })
+        );
+        // The server stores 'undefined'; no inline value would match it, so clients re-read it instead.
+        expect(undefinedFrame).not.toHaveProperty('value');
         const frame = configChangeFrame({ target: 'config', method: 'setObject', args: args({ list: new Set([1]) }) });
         expect(frame).not.toContain('__rpcType');
+        // What the server stores for it (`JSON.stringify` of the decoded object).
+        expect(JSON.parse(frame).value).toEqual({ list: {} });
+    });
+    it('relays an explicit null as null', () => {
+        const frame = JSON.parse(configChangeFrame({ target: 'config', method: 'setObject', args: ['k', null] }));
+        expect(frame.value).toBeNull();
     });
 
     it('leaves out a value too large to inline', () => {
