@@ -13,6 +13,7 @@ import { CONFIG_CHANGED_TYPE, configChangeFrame, normalizeClientId } from '../sr
 import { openDatabase } from '../src/db.js';
 import { setServerTotp } from '../src/http-auth.js';
 import { createHttpServer } from '../src/http-server.js';
+import { rpcReplacer } from '../src/rpc-codec.js';
 import { generateTotpCode, generateTotpSecret } from '../src/totp.js';
 
 describe('configChangeFrame', () => {
@@ -38,6 +39,16 @@ describe('configChangeFrame', () => {
         expect(configChangeFrame({ target: 'db', method: 'setString', args: ['k', 'v'] })).toBeNull();
         expect(configChangeFrame({ target: 'config', method: 'setString', args: [42, 'v'] })).toBeNull();
     });
+    it('relays the value the method was called with, not its wire encoding', () => {
+        // What a client sends for `setString('k', undefined)` and `setObject('k', { list: new Set([1]) })`.
+        const args = (value) => JSON.parse(JSON.stringify(['k', value], rpcReplacer));
+        expect(
+            JSON.parse(configChangeFrame({ target: 'config', method: 'setString', args: args(undefined) })).value
+        ).toBeNull();
+        const frame = configChangeFrame({ target: 'config', method: 'setObject', args: args({ list: new Set([1]) }) });
+        expect(frame).not.toContain('__rpcType');
+    });
+
     it('leaves out a value too large to inline', () => {
         const frame = JSON.parse(
             configChangeFrame({ target: 'config', method: 'setString', args: ['k', 'x'.repeat(70_000)] })
