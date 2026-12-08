@@ -4,7 +4,8 @@ export const ONLINE_SESSION_MERGE_GAP_MS = 5 * 60 * 1000;
 // Offline, a game-log row with its time) counts whole, and only a length that
 // had to be guessed keeps the cap: an Online with no Offline before the next
 // Online (missed during downtime or a reconnect), or a game-log row left at
-// time 0 (crash, disconnect). Bump ACTIVITY_SESSION_RULES in
+// time 0 with a later row after it (crash, disconnect). The last row, still
+// running, keeps upstream's 24 h. Bump ACTIVITY_SESSION_RULES in
 // server/src/activity-cache.js when changing this.
 export const DEFAULT_MAX_SESSION_MS = Number.POSITIVE_INFINITY;
 export const INFERRED_SESSION_MAX_MS = 8 * 60 * 60 * 1000;
@@ -44,11 +45,12 @@ export function buildSessionsFromGamelog(rows, mergeGapMs = ONLINE_SESSION_MERGE
         let duration = rows[i].time || 0;
         if (duration === 0) {
             if (i < rows.length - 1) {
-                duration = new Date(rows[i + 1].created_at).getTime() - start;
+                // Fork: capped like an unobserved Offline (a crash or disconnect left time 0).
+                duration = Math.min(new Date(rows[i + 1].created_at).getTime() - start, INFERRED_SESSION_MAX_MS);
             } else {
                 duration = nowMs - start;
             }
-            duration = Math.min(duration, INFERRED_SESSION_MAX_MS); // Fork: was 24 h
+            duration = Math.min(duration, 24 * 60 * 60 * 1000);
         }
         if (duration > 0) {
             rawSessions.push({ start, end: start + duration });
