@@ -1,5 +1,7 @@
 export const ONLINE_SESSION_MERGE_GAP_MS = 5 * 60 * 1000;
-export const DEFAULT_MAX_SESSION_MS = 8 * 60 * 60 * 1000;
+// Fork: was 8 h, which cut every longer session short in the heatmap and the
+// overlap. A 24/7 server sees whole sessions, so they are counted in full.
+export const DEFAULT_MAX_SESSION_MS = Number.POSITIVE_INFINITY;
 
 export function buildSessionsFromEvents(events, initialStart = null) {
     const sessions = [];
