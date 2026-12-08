@@ -4,9 +4,9 @@
  * `node:sqlite` such a loop held the event loop for 11.8 s at login on a
  * 2,000-friend account. The clock is injected so the slicing is deterministic.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PacedSQLite } from '../src/shims/sqlite-pacer.js';
+import { PacedSQLite, runAsSeparateCaller, TRANSACTION_STALL_MS } from '../src/shims/sqlite-pacer.js';
 import { SQLiteShim } from '../src/shims/sqlite.js';
 
 /** Every read of the clock moves it on by `step` ms. */
@@ -16,6 +16,20 @@ function steppingClock(step) {
 }
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+// Each plays a caller of its own: a `BEGIN` marks the async context it is
+// issued in, and every caller in a test would otherwise share the test's.
+const asCaller = runAsSeparateCaller;
+
+/** Waits, in real turns of the event loop, until the queue is empty. */
+async function drained(paced) {
+    let turns = 0;
+    while (paced.pending > 0) {
+        await nextTurn();
+        turns += 1;
+    }
+    return turns;
+}
 
 describe('PacedSQLite', () => {
     /** @type {SQLiteShim} */
@@ -120,5 +134,83 @@ describe('PacedSQLite', () => {
         expect(paced.ExecuteNonQuery('COMMIT')).not.toBeInstanceOf(Promise);
         expect(paced.pending).toBe(0);
         expect(shim.Execute('SELECT v FROM t')).toEqual([[1]]);
+    });
+
+    it('keeps other callers out of a queued transaction whose caller awaits each statement', async () => {
+        const paced = new PacedSQLite(shim, { budgetMs: 50, now: steppingClock(10) });
+        const insert = (v) => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (@v)', { '@v': v });
+        // A backlog from one caller, an upstream-style transaction from another
+        // in the middle of it, rolled back.
+        const others = [];
+        asCaller(() => {
+            for (let v = 0; v < 10; v += 1) {
+                others.push(insert(v));
+            }
+        });
+        const transaction = asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            await insert(1000);
+            await paced.ExecuteNonQuery('ROLLBACK');
+        });
+        asCaller(() => {
+            for (let v = 10; v < 40; v += 1) {
+                others.push(insert(v));
+            }
+        });
+
+        const turns = await drained(paced);
+        await transaction;
+
+        // Still sliced: the BEGIN did not pull the rest of the backlog into one turn.
+        expect(turns).toBeGreaterThan(2);
+        // Nothing but the transaction's own row was rolled back.
+        expect(await Promise.all(others)).toEqual(Array(40).fill(1));
+        expect(shim.Execute('SELECT v FROM t ORDER BY v')).toEqual(Array.from({ length: 40 }, (_, v) => [v]));
+        expect(shim.inTransaction).toBe(false);
+    });
+
+    it('holds a statement from another caller until the open transaction closes', async () => {
+        const paced = new PacedSQLite(shim, { now: () => 0 });
+        await asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            await paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)');
+            // Within budget and nothing queued, yet it must not join the transaction.
+            const other = asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (2)'));
+            expect(other).toBeInstanceOf(Promise);
+            await nextTurn();
+            expect(paced.pending).toBe(1);
+            await paced.ExecuteNonQuery('ROLLBACK');
+            expect(await other).toBe(1);
+        });
+        expect(shim.Execute('SELECT v FROM t')).toEqual([[2]]);
+    });
+
+    it("makes a second caller's transaction wait for the first instead of failing", async () => {
+        const paced = new PacedSQLite(shim, { now: () => 0 });
+        const transaction = (v) =>
+            asCaller(async () => {
+                await paced.ExecuteNonQuery('BEGIN');
+                await nextTurn(); // the other caller's BEGIN arrives while this one is open
+                await paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (@v)', { '@v': v });
+                await paced.ExecuteNonQuery('COMMIT');
+            });
+        await Promise.all([transaction(1), transaction(2)]);
+        expect(shim.Execute('SELECT v FROM t ORDER BY v')).toEqual([[1], [2]]);
+    });
+
+    it('stops waiting for a transaction whose caller has gone quiet', async () => {
+        const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+        let t = 0;
+        const paced = new PacedSQLite(shim, { now: () => t });
+        asCaller(() => paced.ExecuteNonQuery('BEGIN')); // never closed
+        const other = asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)'));
+        await nextTurn();
+        expect(paced.pending).toBe(1);
+
+        t = TRANSACTION_STALL_MS;
+        expect(await other).toBe(1);
+        expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+        shim.ExecuteNonQuery('ROLLBACK');
     });
 });
