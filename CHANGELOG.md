@@ -2,6 +2,24 @@
 
 Fork-only changes, newest first. Upstream VRCX changes are not listed here.
 
+## v20261114.16.0 (2026-12-08)
+
+The server container must be redeployed for this release.
+
+### Requires a server redeploy
+
+- Keep other callers' statements out of an open transaction in the SQLite time-slicer ([#37](https://github.com/WentTheFox/VRCX-Headless/pull/37)) by [@matty](https://github.com/matty)
+- Shut down when the write lock is lost, and refresh it from a worker thread ([#38](https://github.com/WentTheFox/VRCX-Headless/pull/38)) by [@matty](https://github.com/matty)
+- Relay a settings write with its decoded value, not its RPC wire encoding ([#39](https://github.com/WentTheFox/VRCX-Headless/pull/39)) by [@matty](https://github.com/matty)
+- Share the batched cache writer and the updater's version comparison ([#40](https://github.com/WentTheFox/VRCX-Headless/pull/40)) by [@matty](https://github.com/matty)
+- Count whole sessions in the Activity heatmap and overlap ([#41](https://github.com/WentTheFox/VRCX-Headless/pull/41)) by [@GNimrodG](https://github.com/GNimrodG)
+- Leave an undefined value out of a relayed settings write (75f2fd7)
+- Name users in a failed public_user_cache write's warning again (7c454d6)
+- Scope transaction ownership to the database call that began it (d94f0f2)
+- Fence the database when the write lock is lost, and stop the heartbeat cleanly (a18dcdd)
+- Keep the 8 h cap for guessed session lengths, and rebuild old activity caches (198ea70)
+- Keep upstream's 24 h for the still-running last game-log row (4009c74)
+
 ## v20261114.15.0 (2026-12-07)
 
 The server container must be redeployed for this release.
