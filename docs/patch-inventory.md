@@ -32,7 +32,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | [`updater.md`](patch-inventory/updater.md) | Fork updater and self-update | 7 |
 | [`windows-native-dotnet.md`](patch-inventory/windows-native-dotnet.md) | Windows native support in the Electron client (`Dotnet/**`) | 8 |
 | [`startup-and-host-os.md`](patch-inventory/startup-and-host-os.md) | Startup, SteamVR launch and host-OS gating | 12 |
-| [`notifications.md`](patch-inventory/notifications.md) | Notifications, tray dots and auto-accept | 6 |
+| [`notifications.md`](patch-inventory/notifications.md) | Notifications, tray dots and auto-accept | 7 |
 | [`friends-and-users.md`](patch-inventory/friends-and-users.md) | Friends, friend log, sidebar and user/avatar lookups | 7 |
 | [`current-instance.md`](patch-inventory/current-instance.md) | Current Instance page and shared instance card | 4 |
 | [`other-features.md`](patch-inventory/other-features.md) | Other fork features and fixes | 6 |
@@ -193,6 +193,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/views/Sidebar/**/__tests__/**` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Sidebar/components/__tests__/FriendItem.test.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Sidebar/components/FriendItem.vue` | [friends-and-users](patch-inventory/friends-and-users.md) |
+| `src/views/Sidebar/components/NotificationCenterSheet.vue` | [notifications](patch-inventory/notifications.md) |
 | `src/views/Sidebar/Sidebar.vue` | [notifications](patch-inventory/notifications.md), [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/views/Tools/Gallery.vue` | [other-features](patch-inventory/other-features.md) |
 | `src/views/Tools/dialogs/AutoChangeStatusDialog.vue` | [notifications](patch-inventory/notifications.md) |

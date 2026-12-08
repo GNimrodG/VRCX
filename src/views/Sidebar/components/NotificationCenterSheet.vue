@@ -7,7 +7,7 @@
                 </div>
             </SheetHeader>
             <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
-                <TabsList class="mr-4 ml-2 mt-2 grid w-auto grid-cols-3">
+                <TabsList class="mr-4 ml-2 mt-2 grid w-auto grid-cols-4">
                     <TabsTrigger value="friend">
                         {{ t('side_panel.notification_center.tab_friend') }}
                         <span v-if="unseenFriendNotifications.length" class="ml-1 text-xs text-muted-foreground">
@@ -24,6 +24,12 @@
                         {{ t('side_panel.notification_center.tab_other') }}
                         <span v-if="unseenOtherNotifications.length" class="ml-1 text-xs text-muted-foreground">
                             ({{ unseenOtherNotifications.length }})
+                        </span>
+                    </TabsTrigger>
+                    <TabsTrigger value="toast">
+                        {{ t('side_panel.notification_center.tab_toast') }}
+                        <span v-if="unseenToastCount" class="ml-1 text-xs text-muted-foreground">
+                            ({{ unseenToastCount }})
                         </span>
                     </TabsTrigger>
                 </TabsList>
@@ -51,6 +57,9 @@
                         @show-invite-request-response="showSendInviteRequestResponseDialog"
                         @navigate-to-table="navigateToTable" />
                 </TabsContent>
+                <TabsContent value="toast" class="mt-0 min-h-0 flex-1 overflow-hidden">
+                    <ToastHistoryList />
+                </TabsContent>
             </Tabs>
         </SheetContent>
     </Sheet>
@@ -75,6 +84,8 @@
     import NotificationList from './NotificationList.vue';
     import SendInviteRequestResponseDialog from '../../Notifications/dialogs/SendInviteRequestResponseDialog.vue';
     import SendInviteResponseDialog from '../../Notifications/dialogs/SendInviteResponseDialog.vue';
+    import ToastHistoryList from './ToastHistoryList.vue';
+    import { useToastHistory } from '../../../composables/useToastHistory';
 
     const { t } = useI18n();
     const router = useRouter();
@@ -92,6 +103,11 @@
     } = storeToRefs(useNotificationStore());
 
     const activeTab = ref('friend');
+
+    const { unseenCount: unseenToastCount, markSeen: markToastsSeen } = useToastHistory();
+    watch([isNotificationCenterOpen, activeTab, unseenToastCount], ([open, tab]) => {
+        if (open && tab === 'toast') markToastsSeen();
+    });
 
     watch(isNotificationCenterOpen, (open) => {
         if (open) {
