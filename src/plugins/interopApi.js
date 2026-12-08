@@ -4,6 +4,7 @@ import { toast } from 'vue-sonner';
 import InteropApi from '../ipc-electron/interopApi.js';
 import configRepository from '../services/config.js';
 import vrcxJsonStorage from '../services/jsonStorage.js';
+import { shouldReportUnhandledRejection } from '../shared/utils/unhandledRejection.js';
 
 /**
  * Phase 6 part 2: `database`/`configRepository`'s ~86 fire-and-forget write
@@ -33,7 +34,9 @@ function installUnhandledRejectionReporting() {
         // *nothing* handles. Without the alreadyToasted check both fire for
         // the same failure, since a rejection nothing catches is both
         // "thrown by the Proxy" and "unhandled".
-        if (event.reason?.alreadyToasted) {
+        // It also skips request.js's own API errors, which `$throw` already
+        // toasted or deliberately hid (see unhandledRejection.js).
+        if (!shouldReportUnhandledRejection(event.reason)) {
             return;
         }
         const message = event.reason instanceof Error ? event.reason.message : String(event.reason);
