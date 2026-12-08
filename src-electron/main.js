@@ -22,7 +22,7 @@ const { verifyWithCustomCa } = require('./customCaTrust');
 const { refreshWithRetry, isTransientStatus } = require('./sessionRetry');
 const { buildWindowsUpdateScript } = require('./windowsUpdateScript');
 const { applyZoomLevel, handleZoomCall } = require('./zoom');
-const { assertUpdateDownloadAllowed } = require('./updateDownloadGuard');
+const { assertUpdateDownloadAllowed, compareVersions } = require('./updateDownloadGuard');
 const {
     getOverlayFrameTransport,
     getOverlayShmPath,
@@ -1601,17 +1601,7 @@ function parseSha256Digest(digest, assetName) {
  * @param {string} b
  * @returns {number} Negative if `a` is older than `b`, positive if newer, 0 if equal
  */
-function compareForkVersions(a, b) {
-    const partsA = a.split('.').map(Number);
-    const partsB = b.split('.').map(Number);
-    for (let i = 0; i < Math.max(partsA.length, partsB.length); i++) {
-        const diff = (partsA[i] ?? 0) - (partsB[i] ?? 0);
-        if (diff !== 0) {
-            return diff;
-        }
-    }
-    return 0;
-}
+const compareForkVersions = compareVersions; // one implementation, shared with the download guard's own check
 
 /**
  * Relaunches the Linux AppImage after `Update.DownloadUpdate` has already

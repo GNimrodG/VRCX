@@ -8,6 +8,7 @@ const {
     DEFAULT_UPDATE_REPO,
     isTrustedServerConnection,
     updateAssetSuffix,
+    compareVersions,
     assertUpdateDownloadAllowed
 } = require('../../src-electron/updateDownloadGuard.js');
 
@@ -138,6 +139,19 @@ describe('assertUpdateDownloadAllowed', () => {
 
     it('refuses a tag that is not a version', () => {
         expect(() => check({ downloadUrl: `${OWN}/latest/x.win-x64.exe` })).toThrow(/not a version/);
+    });
+});
+
+describe('compareVersions', () => {
+    it('compares each component as a number, not as text', () => {
+        expect(compareVersions('20261114.10.0', '20261114.9.0')).toBeGreaterThan(0);
+        expect(compareVersions('20261114.9.0', '20261114.10.0')).toBeLessThan(0);
+        expect(compareVersions('20261114.9', '20261114.9.0')).toBe(0);
+    });
+
+    it("is the pre-window updater's comparison too", () => {
+        const main = readFileSync(new URL('../../src-electron/main.js', import.meta.url), 'utf8');
+        expect(main).toContain('const compareForkVersions = compareVersions;');
     });
 });
 
