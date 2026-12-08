@@ -48,11 +48,18 @@
  * - A heartbeat: the holder touches the lock file's mtime every `HEARTBEAT_MS`. A lock from another namespace is held
  *   while its mtime is younger than `STALE_AFTER_MS`, and taken over after that. Without procfs (Windows, macOS) the
  *   heartbeat also settles a reused pid: an alive pid with a stale heartbeat is not the process that wrote the lock.
+ *   The heartbeat runs on a worker thread (`lock-heartbeat-worker.js`), so it says "this process is alive", not "this
+ *   process's event loop is free": synchronous work on the main thread can last longer than `STALE_AFTER_MS`.
  * - `token`, a random id, so a process only ever deletes or touches the lock it wrote itself.
  *
  * Taking over a stale lock happens under a short-lived `<lock>.takeover`
  * file (exclusive create), with the staleness re-checked inside it, so two
  * processes that find the same stale lock can't both delete and create.
+ *
+ * A holder that finds its lock taken over anyway (the whole process was
+ * paused for over `STALE_AFTER_MS`: a suspended VM, a stopped container)
+ * tells its owner through `acquireLock`'s `onLost`, and `serve`/`pipeline`
+ * shut down: two processes must not keep writing one database.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -67,6 +74,7 @@ import {
     writeSync
 } from 'node:fs';
 import { hostname } from 'node:os';
+import { Worker } from 'node:worker_threads';
 
 import { log } from './log.js';
 
@@ -264,7 +272,7 @@ function isHeld({ record, mtimeMs }) {
 /**
  * Locks this process holds, by database path.
  *
- * @type {Map<string, { token: string; timer: NodeJS.Timeout }>}
+ * @type {Map<string, { token: string; stop: () => void }>}
  */
 const held = new Map();
 
@@ -397,35 +405,141 @@ export async function waitForForeignLock(databasePath, { pollMs = 2000 } = {}) {
 }
 
 /**
- * Keeps the lock's mtime fresh while this process holds it. Stops, loudly,
- * if the file is no longer ours: another process judged it stale (this
- * process was paused for over `STALE_AFTER_MS`) and took it over.
+ * One heartbeat: refreshes the lock file's mtime if the file is still the lock
+ * this process wrote.
+ *
+ * - `lost`: the file holds another process's lock. That process judged this one stale and took the lock over.
+ * - `unknown`: the file could not be read, parsed or touched this time (a network volume's hiccup, a lock another
+ *   process is in the middle of writing). Not evidence of a takeover, so the next beat tries again.
+ * - A missing file (deleted by hand, or by a takeover that has not written its own yet) is written again with an
+ *   exclusive create, so of this process and one taking over, exactly one ends up with the lock.
+ *
+ * @param {string} lockPath
+ * @param {string} token
+ * @param {string} content The lock record, as first written
+ * @returns {'ok' | 'lost' | 'unknown'}
+ */
+export function beatLock(lockPath, token, content) {
+    let raw;
+    try {
+        raw = readFileSync(lockPath, 'utf8');
+    } catch (err) {
+        if (err.code !== 'ENOENT') {
+            return 'unknown';
+        }
+        try {
+            const fd = openSync(lockPath, 'wx');
+            try {
+                writeSync(fd, content);
+            } finally {
+                closeSync(fd);
+            }
+            return 'ok';
+        } catch {
+            // Another process created one first; the next beat reads it.
+            return 'unknown';
+        }
+    }
+    let record;
+    try {
+        record = JSON.parse(raw);
+    } catch {
+        return 'unknown';
+    }
+    if (record?.token !== token) {
+        return 'lost';
+    }
+    try {
+        const now = new Date();
+        utimesSync(lockPath, now, now);
+    } catch {
+        return 'unknown';
+    }
+    return 'ok';
+}
+
+/**
+ * Beats every `intervalMs` until the lock is lost, then calls `onLost` once.
+ * Runs on the heartbeat worker, or on the main thread if the worker cannot
+ * start.
+ *
+ * @param {{ lockPath: string; token: string; content: string; intervalMs: number }} lock
+ * @param {() => void} onLost
+ * @returns {NodeJS.Timeout}
+ */
+export function runLockHeartbeat({ lockPath, token, content, intervalMs }, onLost) {
+    const timer = setInterval(() => {
+        if (beatLock(lockPath, token, content) === 'lost') {
+            clearInterval(timer);
+            onLost();
+        }
+    }, intervalMs);
+    return timer;
+}
+
+/**
+ * Keeps the lock's mtime fresh while this process holds it, from a worker
+ * thread, so synchronous work on the main thread cannot make a live holder
+ * look dead. If the lock is taken over all the same, says so loudly and tells
+ * the owner (`onLost`), which shuts the process down.
  *
  * @param {string} databasePath
  * @param {string} token
- * @returns {NodeJS.Timeout}
+ * @param {string} content The lock record, as written
+ * @param {{ onLost?: () => void; heartbeatMs?: number }} options
+ * @returns {() => void} Stops the heartbeat
  */
-function startHeartbeat(databasePath, token) {
+function startHeartbeat(databasePath, token, content, { onLost, heartbeatMs = HEARTBEAT_MS }) {
     const lockPath = lockPathFor(databasePath);
-    const timer = setInterval(() => {
-        if (readLockFile(lockPath)?.record?.token !== token) {
-            clearInterval(timer);
-            held.delete(databasePath);
-            log.error(
-                `Lost the write lock on ${databasePath}: ${lockPath} now belongs to another process. ` +
-                    'Stop one of them.'
-            );
+    const lock = { lockPath, token, content, intervalMs: heartbeatMs };
+    /** @type {() => void} */
+    let stop = () => {};
+    const lost = () => {
+        stop();
+        if (held.get(databasePath)?.token !== token) {
             return;
         }
-        try {
-            const now = new Date();
-            utimesSync(lockPath, now, now);
-        } catch {
-            // Retried on the next beat.
-        }
-    }, HEARTBEAT_MS);
-    timer.unref();
-    return timer;
+        held.delete(databasePath);
+        log.error(
+            `Lost the write lock on ${databasePath}: ${lockPath} now belongs to another process. ` +
+                'Only one of them may keep running.'
+        );
+        onLost?.();
+    };
+    const beatOnMainThread = () => {
+        const timer = runLockHeartbeat(lock, lost);
+        timer.unref();
+        stop = () => clearInterval(timer);
+    };
+    try {
+        // No execArgv: the worker needs none of the main thread's loader hooks.
+        const worker = new Worker(new URL('./lock-heartbeat-worker.js', import.meta.url), {
+            workerData: lock,
+            execArgv: []
+        });
+        worker.unref();
+        stop = () => void worker.terminate();
+        worker.on('message', (message) => {
+            if (message === 'lost') {
+                lost();
+            }
+        });
+        worker.on('error', (err) => {
+            if (held.get(databasePath)?.token !== token) {
+                return;
+            }
+            log.warn('The lock heartbeat thread failed; refreshing the lock from the main thread instead', {
+                message: err instanceof Error ? err.message : String(err)
+            });
+            beatOnMainThread();
+        });
+    } catch (err) {
+        log.warn('Could not start the lock heartbeat thread; refreshing the lock from the main thread instead', {
+            message: err instanceof Error ? err.message : String(err)
+        });
+        beatOnMainThread();
+    }
+    return () => stop();
 }
 
 /**
@@ -435,9 +549,11 @@ function startHeartbeat(databasePath, token) {
  * one lock exactly one wins.
  *
  * @param {string} databasePath
+ * @param {{ onLost?: () => void; heartbeatMs?: number }} [options] `onLost` is called once if another process takes
+ *   the lock over while this one holds it; the caller must then stop writing. `heartbeatMs` is for tests.
  * @throws If another live process holds the lock
  */
-export function acquireLock(databasePath) {
+export function acquireLock(databasePath, options = {}) {
     const lockPath = lockPathFor(databasePath);
     for (let attempt = 0; attempt < 3; attempt++) {
         const token = randomUUID();
@@ -450,25 +566,23 @@ export function acquireLock(databasePath) {
             }
         }
         if (fd !== undefined) {
+            const content = JSON.stringify({
+                pid: process.pid,
+                startedAt: new Date().toISOString(),
+                procStart: readProcStartTime(process.pid) ?? null,
+                ns: currentNamespaceId(),
+                token,
+                heartbeat: true
+            });
             try {
-                writeSync(
-                    fd,
-                    JSON.stringify({
-                        pid: process.pid,
-                        startedAt: new Date().toISOString(),
-                        procStart: readProcStartTime(process.pid) ?? null,
-                        ns: currentNamespaceId(),
-                        token,
-                        heartbeat: true
-                    })
-                );
+                writeSync(fd, content);
             } finally {
                 closeSync(fd);
             }
-            held.set(databasePath, {
-                token,
-                timer: startHeartbeat(databasePath, token)
-            });
+            // Registered before the heartbeat starts: its handlers check it.
+            const entry = { token, stop: () => {} };
+            held.set(databasePath, entry);
+            entry.stop = startHeartbeat(databasePath, token, content, options);
             return;
         }
         const existing = readLockFile(lockPath);
@@ -517,8 +631,8 @@ export function releaseLock(databasePath) {
     if (!mine) {
         return;
     }
-    clearInterval(mine.timer);
     held.delete(databasePath);
+    mine.stop();
     const lockPath = lockPathFor(databasePath);
     if (readLockFile(lockPath)?.record?.token !== mine.token) {
         return;
