@@ -19,6 +19,9 @@ import { shouldReportUnhandledRejection } from '../shared/utils/unhandledRejecti
  * `src/services/request.js` and 13 coordinators already use for API
  * failures, rather than inventing new UX.
  *
+ * Errors `$throw` (`src/services/request.js`) made are skipped: it already
+ * toasted them or hid them on purpose. See `shouldReportUnhandledRejection`.
+ *
  * Not installed on the `WINDOWS`/CefSharp branch: `window.SQLite` is real
  * and local there, so upstream's original fire-and-forget assumption still
  * holds — there is no RPC hop to swallow a rejection, and adding this

@@ -27,7 +27,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | --- | --- | --- |
 | [`build-packaging-ci.md`](patch-inventory/build-packaging-ci.md) | Build, packaging, CI and dependencies | 20 |
 | [`upstream-test-fixes.md`](patch-inventory/upstream-test-fixes.md) | Upstream test and format fixes | 6 |
-| [`split-seams.md`](patch-inventory/split-seams.md) | Client/server split seams | 14 |
+| [`split-seams.md`](patch-inventory/split-seams.md) | Client/server split seams | 15 |
 | [`branding-and-versioning.md`](patch-inventory/branding-and-versioning.md) | Fork branding and version display | 4 |
 | [`updater.md`](patch-inventory/updater.md) | Fork updater and self-update | 7 |
 | [`windows-native-dotnet.md`](patch-inventory/windows-native-dotnet.md) | Windows native support in the Electron client (`Dotnet/**`) | 8 |
@@ -145,6 +145,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/plugins/router.js` | [current-instance](patch-inventory/current-instance.md) |
 | `src/services/database/feed.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/services/database/notifications.js` | [notifications](patch-inventory/notifications.md) |
+| `src/services/request.js` | [split-seams](patch-inventory/split-seams.md) |
 | `src/services/websocket.js` | [split-seams](patch-inventory/split-seams.md), [notifications](patch-inventory/notifications.md) |
 | `src/shared/constants/link.js` | [branding-and-versioning](patch-inventory/branding-and-versioning.md) |
 | `src/shared/constants/tools.js` | [current-instance](patch-inventory/current-instance.md) |

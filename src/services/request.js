@@ -219,9 +219,11 @@ export function request(endpoint, options) {
             $throw(status, data, endpoint);
         });
     if (init.method === 'GET') {
+        // Fork (VRCX-Headless): nothing else holds this copy of the promise, so a
+        // failed GET rejected it unhandled even when the caller caught `req`.
         req.finally(() => {
             pendingGetRequests.delete(init.url);
-        });
+        }).catch(() => {});
         pendingGetRequests.set(init.url, {
             req,
             time: Date.now()
@@ -306,6 +308,8 @@ export function $throw(code, error, endpoint) {
     const e = new Error(text);
     e.status = code;
     e.endpoint = endpoint;
+    // Fork (VRCX-Headless): see src/shared/utils/unhandledRejection.js.
+    e.fromRequest = true;
     throw e;
 }
 

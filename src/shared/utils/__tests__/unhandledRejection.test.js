@@ -38,6 +38,16 @@ describe('shouldReportUnhandledRejection', () => {
         expect(shouldReportUnhandledRejection(err)).toBe(false);
     });
 
+    test('skips a request error whose status is not a number', () => {
+        const err = thrownBy(undefined, 'upload failed', 'file/file_123/1/file/finish');
+        expect(shouldReportUnhandledRejection(err)).toBe(false);
+    });
+
+    test('reports a plain error that only looks like a request error', () => {
+        const err = Object.assign(new Error('rpc'), { status: 500, endpoint: 'x' });
+        expect(shouldReportUnhandledRejection(err)).toBe(true);
+    });
+
     test('skips errors flagged alreadyToasted', () => {
         const err = Object.assign(new Error('x'), { alreadyToasted: true });
         expect(shouldReportUnhandledRejection(err)).toBe(false);
