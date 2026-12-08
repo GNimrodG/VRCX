@@ -246,6 +246,38 @@ async function runLogin(handle, flags) {
     return 0;
 }
 
+/**
+ * `acquireLock`'s `onLost`, as a promise: resolves if another process takes
+ * the write lock over while this one runs (see `lock.js`).
+ *
+ * @returns {{ lost: Promise<void>; report: () => void }}
+ */
+function lockLossSignal() {
+    /** @type {() => void} */
+    let report = () => {};
+    const lost = new Promise((resolve) => {
+        report = () => resolve(undefined);
+    });
+    return { lost, report };
+}
+
+/**
+ * Waits for Ctrl-C/SIGTERM, or for the write lock to be lost.
+ *
+ * @param {Promise<void>} lockLost
+ * @returns {Promise<boolean>} Whether it was the lock: the process must then stop writing and exit non-zero
+ */
+function waitForShutdown(lockLost) {
+    return new Promise((resolve) => {
+        process.on('SIGINT', () => resolve(false));
+        process.on('SIGTERM', () => resolve(false));
+        void lockLost.then(() => {
+            log.error('Another process now holds the database write lock. Shutting down.');
+            resolve(true);
+        });
+    });
+}
+
 async function main() {
     const { flags, positional } = parseArgs(process.argv.slice(2));
     const command = positional[0];
@@ -510,9 +542,10 @@ async function main() {
 
     if (command === 'pipeline') {
         const handle = await openDatabase({ ...openOptions, create: false });
+        const lockLoss = lockLossSignal();
         try {
             await waitForForeignLock(handle.databasePath);
-            acquireLock(handle.databasePath);
+            acquireLock(handle.databasePath, { onLost: lockLoss.report });
         } catch (err) {
             handle.close();
             throw err;
@@ -537,17 +570,14 @@ async function main() {
             lastMessageCount = wsState.messageCount;
             console.log(`pipeline messages received: ${wsState.messageCount}`);
         }, 1000);
-        await new Promise((resolve) => {
-            process.on('SIGINT', resolve);
-            process.on('SIGTERM', resolve);
-        });
+        const lostLock = await waitForShutdown(lockLoss.lost);
         clearInterval(interval);
         // Write whatever the time-slicer still holds before the connection goes.
         await flushPacedSQLite();
         releaseLock(handle.databasePath);
         handle.close();
         console.log(`\nReceived ${wsState.messageCount} events (${wsState.bytesReceived} bytes)`);
-        return 0;
+        return lostLock ? 1 : 0;
     }
 
     if (command === 'setup-totp') {
@@ -599,7 +629,8 @@ async function main() {
         // and a second instance fails here instead of after binding the port.
         // A lock left by a hard-killed container is waited out first.
         await waitForForeignLock(databasePath);
-        acquireLock(databasePath);
+        const lockLoss = lockLossSignal();
+        acquireLock(databasePath, { onLost: lockLoss.report });
         installLockReleaseOnExit(databasePath);
 
         // Filled in by `openDatabase()` below. The HTTP listener starts
@@ -757,10 +788,7 @@ async function main() {
             console.log(`Public read-only API (/api/v1/* only) on ${tls ? 'https' : 'http'}://${publicHost}:${publicPort}.`);
         }
 
-        await new Promise((resolve) => {
-            process.on('SIGINT', resolve);
-            process.on('SIGTERM', resolve);
-        });
+        const lostLock = await waitForShutdown(lockLoss.lost);
 
         console.log(`\nShutting down (${streamClientCount()} stream client(s) connected).`);
         // `close()` only resolves once every connection has ended, and browser
@@ -788,7 +816,7 @@ async function main() {
         await flushPacedSQLite();
         releaseLock(handle.databasePath);
         handle.close();
-        return 0;
+        return lostLock ? 1 : 0;
     }
 
     console.error(`Unknown command: ${command}\n`);

@@ -18,8 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     acquireLock,
+    beatLock,
     currentNamespaceId,
-    HEARTBEAT_MS,
     isLocked,
     releaseLock,
     STALE_AFTER_MS,
@@ -302,30 +302,62 @@ describe('heartbeat', () => {
         releaseLock(databasePath);
     });
 
-    it('keeps the lock fresh while held', () => {
-        vi.useFakeTimers();
-        acquireLock(databasePath);
+    it('keeps the lock fresh while held, even while the main thread is busy', () => {
+        acquireLock(databasePath, { heartbeatMs: 20 });
         const lockPath = `${databasePath}.lock`;
         const old = new Date(Date.now() - STALE_AFTER_MS * 2);
         utimesSync(lockPath, old, old);
-        vi.advanceTimersByTime(HEARTBEAT_MS);
-        expect(Date.now() - statSync(lockPath).mtimeMs).toBeLessThan(
-            STALE_AFTER_MS
-        );
+        // Hold the event loop: a timer on this thread could not fire.
+        const until = Date.now() + 5000;
+        while (Date.now() < until && Date.now() - statSync(lockPath).mtimeMs >= STALE_AFTER_MS) {
+            // busy
+        }
+        expect(Date.now() - statSync(lockPath).mtimeMs).toBeLessThan(STALE_AFTER_MS);
         releaseLock(databasePath);
     });
 
-    it('reports a lock taken over by another process and stops touching it', () => {
-        vi.useFakeTimers();
+    it('tells its owner when another process took the lock over, and stops touching it', async () => {
         const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-        acquireLock(databasePath);
+        const onLost = vi.fn();
+        acquireLock(databasePath, { heartbeatMs: 20, onLost });
         writeForeignLock({ pid: 1, ns: 'other' }, STALE_AFTER_MS * 2);
         const before = statSync(`${databasePath}.lock`).mtimeMs;
-        vi.advanceTimersByTime(HEARTBEAT_MS);
-        expect(errors).toHaveBeenCalledWith(
-            expect.stringMatching(/Lost the write lock/)
-        );
+        await vi.waitFor(() => expect(onLost).toHaveBeenCalledTimes(1), { timeout: 5000 });
+        expect(errors).toHaveBeenCalledWith(expect.stringMatching(/Lost the write lock/));
         expect(statSync(`${databasePath}.lock`).mtimeMs).toBe(before);
+        // No longer held: a release must leave the other process's lock alone.
+        releaseLock(databasePath);
+        expect(existsSync(`${databasePath}.lock`)).toBe(true);
+    });
+});
+
+describe('beatLock', () => {
+    const lockPath = () => `${databasePath}.lock`;
+    const content = JSON.stringify({ pid: process.pid, token: 'mine', heartbeat: true });
+
+    it('refreshes a lock that is still its own', () => {
+        writeFileSync(lockPath(), content);
+        const old = new Date(Date.now() - STALE_AFTER_MS * 2);
+        utimesSync(lockPath(), old, old);
+        expect(beatLock(lockPath(), 'mine', content)).toBe('ok');
+        expect(Date.now() - statSync(lockPath()).mtimeMs).toBeLessThan(STALE_AFTER_MS);
+    });
+
+    it("reports another process's lock as lost, without touching it", () => {
+        writeForeignLock({ pid: 1, ns: 'other' }, STALE_AFTER_MS * 2);
+        const before = statSync(lockPath()).mtimeMs;
+        expect(beatLock(lockPath(), 'mine', content)).toBe('lost');
+        expect(statSync(lockPath()).mtimeMs).toBe(before);
+    });
+
+    it('does not take a file it cannot parse for a takeover', () => {
+        writeFileSync(lockPath(), '');
+        expect(beatLock(lockPath(), 'mine', content)).toBe('unknown');
+    });
+
+    it('writes its lock again when the file was deleted', () => {
+        expect(beatLock(lockPath(), 'mine', content)).toBe('ok');
+        expect(readFileSync(lockPath(), 'utf8')).toBe(content);
     });
 });
 
