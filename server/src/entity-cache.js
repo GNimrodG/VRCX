@@ -38,7 +38,10 @@
  * desktop app.
  */
 import sqliteService from '../../src/services/sqlite.js';
+import { createJsonCacheWriter } from './json-cache-writer.js';
 import { log } from './log.js';
+
+export { WRITE_CHUNK } from './json-cache-writer.js';
 
 const TYPES = Object.freeze(['world', 'avatar']);
 
@@ -57,16 +60,6 @@ const CREATE_TABLE = `CREATE TABLE IF NOT EXISTS entity_cache (
     fetched_at TEXT NOT NULL,
     PRIMARY KEY (entity_type, entity_id)
 )`;
-// `@rows` is a JSON array of [entity_id, data]. One statement is one commit.
-// `WHERE true` is what SQLite needs for an upsert fed by a SELECT (without it
-// `ON CONFLICT` parses as a join constraint).
-const UPSERT_BATCH = `INSERT INTO entity_cache (entity_type, entity_id, data, fetched_at)
-SELECT @entity_type, json_extract(value, '$[0]'), json_extract(value, '$[1]'), @now FROM json_each(@rows) WHERE true
-ON CONFLICT (entity_type, entity_id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at`;
-
-/** Entities read, merged and written per statement, with a yield before each. */
-export const WRITE_CHUNK = 100;
-
 /** @type {Promise<boolean> | null} */
 let ready = null;
 
@@ -135,88 +128,31 @@ async function readRow(type, id) {
     return found;
 }
 
-/**
- * @param {'world' | 'avatar'} type
- * @param {string[]} ids
- * @returns {Promise<Map<string, any>>} the stored entities among them; a row that no longer parses counts as absent
- */
-async function readEntities(type, ids) {
-    /** @type {Map<string, any>} */
-    const found = new Map();
-    await sqliteService.execute(
-        (row) => {
-            try {
-                found.set(row[0], JSON.parse(row[1]));
-            } catch {
-                // overwritten by this write
-            }
-        },
-        'SELECT entity_id, data FROM entity_cache WHERE entity_type = @entity_type AND entity_id IN (SELECT value FROM json_each(@ids))',
-        { '@entity_type': type, '@ids': JSON.stringify(ids) }
-    );
-    return found;
-}
-
-/** @type {Promise<void>} */
-let writeQueue = Promise.resolve();
+const writer = createJsonCacheWriter({
+    table: 'entity_cache',
+    idColumn: 'entity_id',
+    scopeColumn: 'entity_type',
+    ensureTable
+});
 
 /**
  * Persist entities, merging over what is stored: a search/list entry is a
  * subset of the full `worlds/{id}`/`avatars/{id}` object, and must not erase
- * fields only the full fetch has.
- *
- * Every SQLite call is synchronous, so this must not hold the event loop: each
- * chunk of {@link WRITE_CHUNK} entities is one read and one write statement
- * (one commit), with a real yield before it. It used to be one read and one
- * committed upsert per entity with no yield. Calls are queued so two
- * overlapping writes for one entity cannot each merge over a stale copy.
+ * fields only the full fetch has. Batched, queued and off the event loop: see
+ * `json-cache-writer.js`.
  *
  * @param {'world' | 'avatar'} type
  * @param {any[]} entities
  * @returns {Promise<void>}
  */
 export function writeEntities(type, entities) {
-    const run = writeQueue.then(() => persistEntities(type, entities));
-    writeQueue = run.catch(() => {});
-    return run;
-}
-
-/**
- * @param {'world' | 'avatar'} type
- * @param {any[]} entities
- */
-async function persistEntities(type, entities) {
     if (!isType(type)) {
-        return;
+        return Promise.resolve();
     }
-    const valid = entities.filter((entity) => entity && isValidId(type, entity.id));
-    if (valid.length === 0 || !(await ensureTable())) {
-        return;
-    }
-    const now = new Date().toISOString();
-    for (let start = 0; start < valid.length; start += WRITE_CHUNK) {
-        await new Promise((resolve) => setImmediate(resolve));
-        const chunk = valid.slice(start, start + WRITE_CHUNK);
-        try {
-            const stored = await readEntities(
-                type,
-                chunk.map((entity) => entity.id)
-            );
-            /** @type {Map<string, any>} */
-            const merged = new Map();
-            for (const entity of chunk) {
-                const previous = merged.get(entity.id) ?? stored.get(entity.id);
-                merged.set(entity.id, previous ? { ...previous, ...entity } : entity);
-            }
-            await sqliteService.executeNonQuery(UPSERT_BATCH, {
-                '@entity_type': type,
-                '@rows': JSON.stringify([...merged].map(([id, entity]) => [id, JSON.stringify(entity)])),
-                '@now': now
-            });
-        } catch (err) {
-            log.warn(`entity_cache: failed to persist ${chunk.length} ${type}s: ${err.message}`);
-        }
-    }
+    return writer.write(
+        entities.filter((entity) => entity && isValidId(type, entity.id)),
+        type
+    );
 }
 
 /**
@@ -325,5 +261,5 @@ export async function getStoredEntity(type, id) {
 /** Test hook. */
 export function resetEntityCacheForTests() {
     ready = null;
-    writeQueue = Promise.resolve();
+    writer.reset();
 }
