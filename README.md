@@ -62,7 +62,7 @@ Everything here is on top of upstream VRCX, which keeps working as before. This 
 - Headless server status indicator in the status bar.
 - Option to show a friend's status instead of "Private" in the sidebar.
 - DeepL as a third bio translation provider.
-- **Activity counts whole sessions**: the Activity heatmap and the overlap with a friend no longer stop counting a session after 8 hours.
+- **Activity counts whole sessions**: the Activity heatmap and the overlap with a friend no longer stop counting a session after 8 hours when its end was seen (sessions whose end had to be guessed still count at most 8 hours).
 - **Avatar performance breakdown**: a Performance tab in the avatar dialog lists every ranked stat (triangles, texture memory, PhysBones, meshes, …) per platform with its rank and the limit for the next-better rank, and highlights the stats that set the avatar's overall rating.
 - **Built-in changelog**: the Change Log dialog shows this fork's own `CHANGELOG.md` — one section per release, split into changes that need a server redeploy and client-only ones, each entry a merged PR with its author — instead of upstream's release notes, which are not this fork's.
 

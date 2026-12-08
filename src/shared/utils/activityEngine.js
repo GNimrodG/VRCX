@@ -1,7 +1,13 @@
 export const ONLINE_SESSION_MERGE_GAP_MS = 5 * 60 * 1000;
-// Fork: was 8 h, which cut every longer session short in the heatmap and the
-// overlap. A 24/7 server sees whole sessions, so they are counted in full.
+// Fork: was 8 h, applied to every session, which cut real long sessions short
+// in the heatmap and the overlap. Now a session whose end was observed (an
+// Offline, a game-log row with its time) counts whole, and only a length that
+// had to be guessed keeps the cap: an Online with no Offline before the next
+// Online (missed during downtime or a reconnect), or a game-log row left at
+// time 0 (crash, disconnect). Bump ACTIVITY_SESSION_RULES in
+// server/src/activity-cache.js when changing this.
 export const DEFAULT_MAX_SESSION_MS = Number.POSITIVE_INFINITY;
+export const INFERRED_SESSION_MAX_MS = 8 * 60 * 60 * 1000;
 
 export function buildSessionsFromEvents(events, initialStart = null) {
     const sessions = [];
@@ -11,7 +17,8 @@ export function buildSessionsFromEvents(events, initialStart = null) {
         const ts = new Date(event.created_at).getTime();
         if (event.type === 'Online') {
             if (currentStart !== null) {
-                sessions.push({ start: currentStart, end: ts });
+                // Fork: no Offline was seen, so the end is a guess; capped.
+                sessions.push({ start: currentStart, end: Math.min(ts, currentStart + INFERRED_SESSION_MAX_MS) });
             }
             currentStart = ts;
         } else if (event.type === 'Offline' && currentStart !== null) {
@@ -41,7 +48,7 @@ export function buildSessionsFromGamelog(rows, mergeGapMs = ONLINE_SESSION_MERGE
             } else {
                 duration = nowMs - start;
             }
-            duration = Math.min(duration, 24 * 60 * 60 * 1000);
+            duration = Math.min(duration, INFERRED_SESSION_MAX_MS); // Fork: was 24 h
         }
         if (duration > 0) {
             rawSessions.push({ start, end: start + duration });

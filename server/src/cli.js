@@ -14,6 +14,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { clearActivityCache, resetActivityCacheIfRulesChanged } from './activity-cache.js';
 import { mountHeadlessApp } from './app.js';
 import { backupDatabaseBeforeStartup, resolveBackupCount } from './db-backup.js';
 import { migrate, openDatabase, readTargetDatabaseVersion } from './db.js';
@@ -366,21 +367,11 @@ async function main() {
                     'stop it first (it will rebuild correctly on restart), or pass --force to reset anyway.'
             );
         }
-        const tableNames = handle.sqlite
-            .Execute(
-                "SELECT name FROM sqlite_schema WHERE type = 'table' AND (" +
-                    "name LIKE '%\\_activity_sessions_v2' ESCAPE '\\' OR " +
-                    "name LIKE '%\\_activity_sync_state_v2' ESCAPE '\\' OR " +
-                    "name LIKE '%\\_activity_bucket_cache_v2' ESCAPE '\\'" +
-                    ')'
-            )
-            .map((row) => String(row[0]));
-        for (const name of tableNames) {
-            const quoted = `"${name.replaceAll('"', '""')}"`;
-            const cleared = handle.sqlite.ExecuteNonQuery(`DELETE FROM ${quoted}`);
-            console.log(`cleared ${String(cleared).padStart(9)} row(s) from ${name}`);
+        const cleared = clearActivityCache(handle.sqlite);
+        for (const { name, cleared: count } of cleared) {
+            console.log(`cleared ${String(count).padStart(9)} row(s) from ${name}`);
         }
-        if (tableNames.length === 0) {
+        if (cleared.length === 0) {
             console.log('No activity cache tables found (nothing to reset).');
         } else {
             console.log(
@@ -719,6 +710,9 @@ async function main() {
             }
 
             Object.assign(handle, await openDatabase({ ...openOptions, create: false }));
+            // Before the stores load: a change to how sessions are counted
+            // must not leave old cached numbers in place (`activity-cache.js`).
+            await resetActivityCacheIfRulesChanged(handle);
             const bootstrapped = await bootstrapSession(handle);
             stores = bootstrapped.stores;
             installGroupInstanceRelay(globalThis.WebApi);
