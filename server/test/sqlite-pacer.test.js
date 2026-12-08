@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PacedSQLite, runAsSeparateCaller, TRANSACTION_STALL_MS } from '../src/shims/sqlite-pacer.js';
+import { log } from '../src/log.js';
+import { PacedSQLite, runAsSeparateCaller, scopeDatabaseCalls } from '../src/shims/sqlite-pacer.js';
 import { SQLiteShim } from '../src/shims/sqlite.js';
 
 /** Every read of the clock moves it on by `step` ms. */
@@ -17,8 +18,8 @@ function steppingClock(step) {
 
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
-// Each plays a caller of its own: a `BEGIN` marks the async context it is
-// issued in, and every caller in a test would otherwise share the test's.
+// Each plays a caller of its own, as a `database` facade call is in the server
+// (`scopeDatabaseCalls`); statements outside any caller have no known owner.
 const asCaller = runAsSeparateCaller;
 
 /** Waits, in real turns of the event loop, until the queue is empty. */
@@ -198,19 +199,159 @@ describe('PacedSQLite', () => {
         expect(shim.Execute('SELECT v FROM t ORDER BY v')).toEqual([[1], [2]]);
     });
 
-    it('stops waiting for a transaction whose caller has gone quiet', async () => {
-        const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
-        let t = 0;
-        const paced = new PacedSQLite(shim, { now: () => t });
-        asCaller(() => paced.ExecuteNonQuery('BEGIN')); // never closed
-        const other = asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)'));
+    it('rolls back a transaction whose caller has gone quiet, and fails that caller', async () => {
+        const error = vi.spyOn(log, 'error').mockImplementation(() => {});
+        const paced = new PacedSQLite(shim, { stallMs: 20 });
+        let resume;
+        const owner = asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            await paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)');
+            await new Promise((resolve) => (resume = resolve)); // goes quiet
+            await paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (2)');
+            await paced.ExecuteNonQuery('COMMIT');
+        });
         await nextTurn();
-        expect(paced.pending).toBe(1);
+        const other = asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (3)'));
+        expect(other).toBeInstanceOf(Promise);
 
-        t = TRANSACTION_STALL_MS;
+        // The other caller's write runs after the rollback, outside the transaction.
         expect(await other).toBe(1);
-        expect(warn).toHaveBeenCalledTimes(1);
-        warn.mockRestore();
-        shim.ExecuteNonQuery('ROLLBACK');
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(shim.inTransaction).toBe(false);
+
+        // The owner's later statements fail instead of landing on their own.
+        resume();
+        await expect(owner).rejects.toThrow(/rolled back/);
+        expect(shim.Execute('SELECT v FROM t')).toEqual([[3]]);
+        error.mockRestore();
+    });
+
+    it('lets the stalled caller roll back without an error of its own', async () => {
+        vi.spyOn(log, 'error').mockImplementation(() => {});
+        const paced = new PacedSQLite(shim, { stallMs: 20 });
+        let resume;
+        const owner = asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            try {
+                await new Promise((resolve) => (resume = resolve));
+                await paced.ExecuteNonQuery('COMMIT');
+            } catch (err) {
+                await paced.ExecuteNonQuery('ROLLBACK');
+                throw err;
+            }
+        });
+        await nextTurn();
+        await asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)'));
+        resume();
+        await expect(owner).rejects.toThrow(/rolled back/);
+        vi.restoreAllMocks();
+    });
+
+    it('waits for a transaction without polling', async () => {
+        let reads = 0;
+        const paced = new PacedSQLite(shim, {
+            stallMs: 60_000,
+            now: () => {
+                reads += 1;
+                return 0;
+            }
+        });
+        await asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            const other = asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)'));
+            await nextTurn();
+            const before = reads;
+            // Polling every few ms would look at the clock again in here.
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(reads).toBe(before);
+            expect(paced.pending).toBe(1);
+            await paced.ExecuteNonQuery('COMMIT');
+            expect(await other).toBe(1);
+        });
+    });
+
+    it("fails the owner's own second BEGIN at once", async () => {
+        const paced = new PacedSQLite(shim, { now: () => 0 });
+        await asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            expect(() => paced.ExecuteNonQuery('BEGIN')).toThrow(/within a transaction/);
+            await paced.ExecuteNonQuery('ROLLBACK');
+        });
+    });
+
+    it('treats a transaction opened by SAVEPOINT as having no known owner', async () => {
+        const paced = new PacedSQLite(shim, { now: () => 0 });
+        await asCaller(async () => {
+            await paced.ExecuteNonQuery('BEGIN');
+            await paced.ExecuteNonQuery('COMMIT');
+            // A later transaction from the same caller, not opened by BEGIN.
+            await paced.ExecuteNonQuery('SAVEPOINT s1');
+        });
+        // Joins it, as before, instead of waiting.
+        expect(asCaller(() => paced.ExecuteNonQuery('INSERT INTO t (v) VALUES (1)'))).toBe(1);
+        shim.ExecuteNonQuery('RELEASE s1');
+    });
+});
+
+describe('scopeDatabaseCalls', () => {
+    /** @type {SQLiteShim} */
+    let shim;
+    /** @type {PacedSQLite} */
+    let paced;
+    /** @type {Record<string, Function>} */
+    let database;
+
+    beforeEach(() => {
+        shim = new SQLiteShim().open(':memory:');
+        shim.ExecuteNonQuery('CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER)');
+        paced = new PacedSQLite(shim, { now: () => 0 });
+        const run = (sql, args) => paced.ExecuteNonQuery(sql, args);
+        // Shaped like upstream's facade methods: BEGIN before the first await.
+        database = {
+            async failingTransaction() {
+                await run('BEGIN');
+                try {
+                    await run('INSERT INTO t (v) VALUES (1000)');
+                    await nextTurn();
+                    throw new Error('insert failed');
+                } catch (err) {
+                    await run('ROLLBACK');
+                    throw err;
+                }
+            },
+            async addRow(v) {
+                await run('INSERT INTO t (v) VALUES (@v)', { '@v': v });
+            },
+            begin() {
+                run('BEGIN');
+            },
+            commit() {
+                run('COMMIT');
+            }
+        };
+        scopeDatabaseCalls(database);
+    });
+
+    afterEach(() => {
+        shim.close?.();
+    });
+
+    it("keeps a sibling call's write out of a transaction started without await", async () => {
+        // No caller scope of its own, as an RPC handler or a store has none.
+        const transaction = database.failingTransaction();
+        const sibling = database.addRow(1);
+        await expect(transaction).rejects.toThrow('insert failed');
+        await sibling;
+        expect(shim.Execute('SELECT v FROM t')).toEqual([[1]]);
+    });
+
+    it('runs begin and commit made as separate calls without holding anything', async () => {
+        database.begin();
+        // A separate call, as a separate RPC request would be: joins it, as before.
+        expect(await database.addRow(1)).toBeUndefined();
+        expect(paced.pending).toBe(0);
+        database.commit();
+        expect(shim.inTransaction).toBe(false);
+        expect(shim.Execute('SELECT v FROM t')).toEqual([[1]]);
     });
 });

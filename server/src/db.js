@@ -13,6 +13,7 @@ import { installSeenAvatars } from './seen-avatars.js';
 import { repoRoot } from './globals.js';
 import { log } from './log.js';
 import { resolveDatabasePath } from './paths.js';
+import { scopeDatabaseCalls } from './shims/sqlite-pacer.js';
 import { installSQLiteGlobal, SQLiteShim } from './shims/sqlite.js';
 
 /**
@@ -92,6 +93,9 @@ export async function openDatabase(options = {}) {
     installFeedDedup(database, dbVars);
     // After the dedup wrapper, so a collapsed duplicate event still upserts once.
     installSeenAvatars(database, dbVars);
+    // Outermost: a transaction belongs to the facade call that began it
+    // (`sqlite-pacer.js`), so the wrappers above run inside that call too.
+    scopeDatabaseCalls(database);
     if (options.readOnly !== true) {
         await loadDiscordIds();
     }
