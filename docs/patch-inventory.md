@@ -36,6 +36,7 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | [`friends-and-users.md`](patch-inventory/friends-and-users.md) | Friends, friend log, sidebar and user/avatar lookups | 7 |
 | [`current-instance.md`](patch-inventory/current-instance.md) | Current Instance page and shared instance card | 4 |
 | [`other-features.md`](patch-inventory/other-features.md) | Other fork features and fixes | 6 |
+| [`activity.md`](patch-inventory/activity.md) | Activity tab sessions, caches and counting | 2 |
 
 ## Path index
 
@@ -147,14 +148,16 @@ A conflicting file with no row here should have no fork edit: take upstream's ve
 | `src/services/websocket.js` | [split-seams](patch-inventory/split-seams.md), [notifications](patch-inventory/notifications.md) |
 | `src/shared/constants/link.js` | [branding-and-versioning](patch-inventory/branding-and-versioning.md) |
 | `src/shared/constants/tools.js` | [current-instance](patch-inventory/current-instance.md) |
+| `src/shared/utils/__tests__/activityEngine.test.js` | [activity](patch-inventory/activity.md) |
 | `src/shared/utils/__tests__/avatarPerformance.test.js` | [other-features](patch-inventory/other-features.md) |
+| `src/shared/utils/activityEngine.js` | [activity](patch-inventory/activity.md) |
 | `src/shared/utils/avatarPerformance.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/hostOs.js` | [startup-and-host-os](patch-inventory/startup-and-host-os.md) |
 | `src/shared/utils/vrcBackup.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/zoom.js` | [other-features](patch-inventory/other-features.md) |
 | `src/shared/utils/__tests__/zoom.test.js` | [other-features](patch-inventory/other-features.md) |
-| `src/stores/__tests__/activity.test.js` | [other-features](patch-inventory/other-features.md) |
-| `src/stores/activity.js` | [other-features](patch-inventory/other-features.md), [split-seams](patch-inventory/split-seams.md) |
+| `src/stores/__tests__/activity.test.js` | [activity](patch-inventory/activity.md) |
+| `src/stores/activity.js` | [activity](patch-inventory/activity.md), [split-seams](patch-inventory/split-seams.md) |
 | `src/stores/currentInstance.js` | [current-instance](patch-inventory/current-instance.md) |
 | `src/stores/friend.js` | [friends-and-users](patch-inventory/friends-and-users.md) |
 | `src/stores/instance.js` | [notifications](patch-inventory/notifications.md) |

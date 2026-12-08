@@ -1,0 +1,14 @@
+# Patch inventory: Activity tab
+
+> Part of the §5 patch inventory; index and rules: [`../patch-inventory.md`](../patch-inventory.md).
+
+**Covers:** The Activity tab's session building, caches and heatmap/overlap counting: `src/stores/activity.js`, `src/shared/utils/activityEngine.js`, `src/workers/activity*`. The server's `now()` override for open sessions is a split seam (`split-seams.md`).
+
+**Add a row here when:** an edit changes how Activity sessions are built, cached or counted.
+
+Newest rows go at the bottom. Keep the four columns; the Anchor must let someone re-find the edit after upstream reformats the file.
+
+| File | Change | Why not an alias | Anchor |
+| --- | --- | --- | --- |
+| `src/stores/activity.js`, `src/stores/__tests__/activity.test.js` (2026-12-04) | `ensureSnapshot()` also takes the `fullRefresh()` path when `snapshot.sync.sourceLastCreatedAt` is empty: the condition became `forceRefresh \|\| !snapshot.sync.updatedAt \|\| !snapshot.sync.sourceLastCreatedAt`, with a three-line comment above it, and the call became `fullRefresh(snapshot, Math.max(rangeDays, snapshot.sync.cachedRangeDays \|\| 0))` so a rebuild cannot shrink a wider cached range (the `expandRange()` the old incremental path skipped). The test file mocks the activity `database.*` methods and gained regression tests for a persisted sync row with an empty cursor, and for keeping a wider cached range | Upstream bug, not a seam. A first build that finds no Online/Offline rows in range persists `sourceLastCreatedAt = ''` with `updatedAt` set, and `incrementalRefresh()` returns early on an empty cursor, so that user's Activity tab stayed empty forever. Found live (2026-12-04): two friends with 68 and 236 feed events since their cache was built still showed nothing. Worth upstreaming | In `ensureSnapshot()`, the `if (forceRefresh ...)` line choosing between `fullRefresh(...)` and `incrementalRefresh(snapshot)` |
+| `src/shared/utils/activityEngine.js` (2026-12-08); new file `src/shared/utils/__tests__/activityEngine.test.js` | `DEFAULT_MAX_SESSION_MS` changed from `8 * 60 * 60 * 1000` to `Number.POSITIVE_INFINITY`, with a two-line comment. Every caller (`buildHeatmapBuckets`, `buildOverlapBuckets`, `computeActivityView`, `computeOverlapView`, both workers) uses the default, so no session is cut at 8 h any more; sessions are still clipped to the range and to now | User request: the cap undercounted long sessions in the heatmap and overlap. Changing the one constant keeps every signature and call site upstream's. Saved heatmaps (`activity_bucket_cache_v2`) are only rebuilt when a user's source cursor moves, so run the server's `reset-activity-cache` after deploying to rebuild them all | `export const DEFAULT_MAX_SESSION_MS` at the top of `activityEngine.js`, below `ONLINE_SESSION_MERGE_GAP_MS` |
